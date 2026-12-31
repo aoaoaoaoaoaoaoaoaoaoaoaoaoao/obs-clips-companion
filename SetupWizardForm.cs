@@ -502,7 +502,7 @@ namespace ObsClipsCompanion
         private static bool ApplySleepOverride(bool allow)
         {
             string args = allow
-                ? "/requestsoverride PROCESS obs64.exe DISPLAY SYSTEM"
+                ? "/requestsoverride PROCESS obs64.exe DISPLAY SYSTEM AWAYMODE"
                 : "/requestsoverride PROCESS obs64.exe";
 
             try
