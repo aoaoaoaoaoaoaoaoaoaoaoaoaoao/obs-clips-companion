@@ -316,17 +316,28 @@ namespace ObsClipsCompanion
                 _dialogOpen = false;
             }
 
+            // Run shortcut/COM/UAC extras on the UI (STA) thread so WScript.Shell never fails on a background thread
+            SetupWizardForm.ApplyDeferredExtras(_settings, wantStartup, wantSleep);
+
             UpdateUi("Applying new settings...", false, false);
             Task.Run(async () =>
             {
-                await StopObsGracefullyAsync().ConfigureAwait(false);
-                if (pendingCanvas != null && detectedGpu != null)
+                try
                 {
-                    int ramCapMb;
-                    ObsConfigWriter.ApplySettings(_settings, detectedGpu, pendingCanvas, out ramCapMb);
-                    SetupWizardForm.ApplyDeferredExtras(_settings, wantStartup, wantSleep);
+                    await StopObsGracefullyAsync().ConfigureAwait(false);
+                    if (pendingCanvas != null && detectedGpu != null)
+                    {
+                        int ramCapMb;
+                        ObsConfigWriter.ApplySettings(_settings, detectedGpu, pendingCanvas, out ramCapMb);
+                    }
+                    EnsureObsRunning();
                 }
-                EnsureObsRunning();
+                catch (Exception ex)
+                {
+                    AppLog.Error("Failed applying settings and restarting OBS", ex);
+                    ShowBalloon("Apply Failed", ex.Message, ToolTipIcon.Error);
+                    UpdateUi("Failed to restart OBS (see log)", false, false);
+                }
             });
             ShowBalloon("Settings Applied", "OBS Clips restarted with your new settings.", ToolTipIcon.Info);
         }
