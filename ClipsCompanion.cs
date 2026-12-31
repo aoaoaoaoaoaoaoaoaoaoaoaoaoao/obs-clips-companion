@@ -77,6 +77,7 @@ namespace ObsClipsCompanion
         private readonly ToolStripMenuItem _saveItem;
         private readonly ToolStripMenuItem _toggleItem;
         private readonly ToolStripMenuItem _openLastItem;
+        private readonly ToolStripMenuItem _viewLastMenu;
         private readonly ToolStripMenuItem _switchPrevItem;
 
         private readonly Icon _iconBuffering;
@@ -107,6 +108,8 @@ namespace ObsClipsCompanion
             _saveItem.Font = new Font(_saveItem.Font, FontStyle.Bold);
             _toggleItem = new ToolStripMenuItem("Start Replay Buffer", null, (s, e) => ToggleReplayBufferAsync());
             _openLastItem = new ToolStripMenuItem("Open Last Clip", null, (s, e) => OpenLastClip()) { Enabled = false };
+            _viewLastMenu = new ToolStripMenuItem("View Last Clip") { Enabled = false };
+            _viewLastMenu.DropDownOpening += (s, e) => RebuildViewLastSubmenu();
 
             string prevLabel = !string.IsNullOrEmpty(_settings.PreviousProfile)
                 ? "Stop Clipping → " + _settings.PreviousProfile
@@ -122,8 +125,10 @@ namespace ObsClipsCompanion
             menu.Items.Add(_saveItem);
             menu.Items.Add(_toggleItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Open Clips Folder", null, (s, e) => OpenClipsFolder());
+            menu.Items.Add("Browse Clips…", null, (s, e) => OpenClipsBrowser());
             menu.Items.Add(_openLastItem);
+            menu.Items.Add(_viewLastMenu);
+            menu.Items.Add("Open Clips Folder", null, (s, e) => OpenClipsFolder());
             menu.Items.Add("Settings…", null, (s, e) => OpenSettings());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_switchPrevItem);
@@ -496,6 +501,7 @@ namespace ObsClipsCompanion
             {
                 _lastClipPath = candidate;
                 _openLastItem.Enabled = true;
+                _viewLastMenu.Enabled = true;
             }
         }
 
@@ -503,7 +509,47 @@ namespace ObsClipsCompanion
         {
             _lastClipPath = path;
             try { File.WriteAllText(LastClipStateFile, path); } catch { }
-            RunOnUi(() => _openLastItem.Enabled = true);
+            RunOnUi(() =>
+            {
+                _openLastItem.Enabled = true;
+                _viewLastMenu.Enabled = true;
+            });
+        }
+
+        private void OpenClipsBrowser()
+        {
+            using (var browser = new ClipsBrowserForm(_settings))
+            {
+                browser.ShowDialog();
+            }
+        }
+
+        private void RebuildViewLastSubmenu()
+        {
+            _viewLastMenu.DropDownItems.Clear();
+            if (string.IsNullOrEmpty(_lastClipPath) || !File.Exists(_lastClipPath)) return;
+
+            PlayerHelper.EnsureCanvasLayoutLoaded(_settings);
+            string bestPlayer = PlayerHelper.FindMpvPath() != null ? "mpv"
+                              : (PlayerHelper.FindVlcPath() != null ? "vlc" : "default");
+
+            string allLabel = _settings.CanvasWidth > 0
+                ? string.Format("All Monitors ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+                : "All Monitors";
+            _viewLastMenu.DropDownItems.Add(allLabel, null, (s, e) =>
+                PlayerHelper.PlayClip(_lastClipPath, null, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
+
+            if (_settings.CanvasMonitors.Count > 0)
+            {
+                _viewLastMenu.DropDownItems.Add(new ToolStripSeparator());
+                foreach (var mon in _settings.CanvasMonitors)
+                {
+                    var captured = mon;
+                    string label = string.Format("{0} ({1}×{2})", mon.Name, mon.Width, mon.Height);
+                    _viewLastMenu.DropDownItems.Add(label, null, (s, e) =>
+                        PlayerHelper.PlayClip(_lastClipPath, captured, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
+                }
+            }
         }
 
         private void OpenLastClip()

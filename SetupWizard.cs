@@ -11,6 +11,16 @@ using System.Windows.Forms;
 
 namespace ObsClipsCompanion
 {
+    public class CanvasMonitorLayout
+    {
+        public string Name { get; set; }
+        public string HardwareId { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+    }
+
     public class CompanionSettings
     {
         public string ClipsFolder { get; set; }
@@ -21,6 +31,9 @@ namespace ObsClipsCompanion
         public List<string> SelectedMonitorIds { get; set; }
         public string PreviousProfile { get; set; }
         public string PreviousCollection { get; set; }
+        public int CanvasWidth { get; set; }
+        public int CanvasHeight { get; set; }
+        public List<CanvasMonitorLayout> CanvasMonitors { get; set; }
 
         public CompanionSettings()
         {
@@ -32,6 +45,9 @@ namespace ObsClipsCompanion
             SelectedMonitorIds = new List<string>();
             PreviousProfile = "";
             PreviousCollection = "";
+            CanvasWidth = 0;
+            CanvasHeight = 0;
+            CanvasMonitors = new List<CanvasMonitorLayout>();
         }
 
         public static string SettingsPath
@@ -59,6 +75,7 @@ namespace ObsClipsCompanion
                         if (s.Fps != 30 && s.Fps != 60) s.Fps = 60;
                         if (string.IsNullOrEmpty(s.QualityPreset)) s.QualityPreset = "Balanced";
                         if (s.SelectedMonitorIds == null) s.SelectedMonitorIds = new List<string>();
+                        if (s.CanvasMonitors == null) s.CanvasMonitors = new List<CanvasMonitorLayout>();
                         return s;
                     }
                 }
@@ -1197,6 +1214,17 @@ RecRBPrefix=Clip
             _settings.BufferMinutes = (int)_bufferMinutesBox.Value;
             _settings.ClipsFolder = _folderBox.Text.Trim();
             _settings.SelectedMonitorIds = sel.Select(m => m.HardwareId).ToList();
+            _settings.CanvasWidth = canvas.Width;
+            _settings.CanvasHeight = canvas.Height;
+            _settings.CanvasMonitors = canvas.Items.Select(pm => new CanvasMonitorLayout
+            {
+                Name = !string.IsNullOrEmpty(pm.Monitor.FriendlyName) ? pm.Monitor.FriendlyName : pm.Monitor.DeviceName.Replace(@"\\.\", ""),
+                HardwareId = pm.Monitor.HardwareId,
+                X = pm.X,
+                Y = pm.Y,
+                Width = pm.Monitor.Width,
+                Height = pm.Monitor.Height
+            }).ToList();
 
             int ramCapMb;
             ObsConfigWriter.ApplySettings(_settings, _gpu, canvas, out ramCapMb);

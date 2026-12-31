@@ -6,7 +6,8 @@ A lightweight Windows system-tray companion for instant replay clipping powered 
 * **First-Time Setup Wizard & Settings** — Detects your GPU (NVIDIA / AMD) and connected monitors (name, resolution, and refresh rate), then creates a dedicated `Clips` profile and scene collection in OBS.
 * **Multi-Monitor Canvas** — Select any combination of monitors; they are packed automatically into a single canvas with codec-limit warnings and estimated GPU/RAM usage.
 * **Quality Presets & Custom Buffer** — Choose `Light`, `Balanced`, or `High` presets, `30` or `60` fps, any buffer length from `1` to `30` minutes, and your clips folder.
-* **Instant Clipping** — Press **`Ctrl + Alt + S`** (or double-click the tray icon) to save a replay and get a notification. Opens your latest clip directly in your default video player.
+* **Instant Clipping** — Press **`Ctrl + Alt + S`** (or double-click the tray icon) to save a replay and get a notification.
+* **Built-In Clip Browser & Per-Monitor Playback** — Browse all recorded clips from the tray menu and watch either all monitors together or any single monitor in **mpv** (`--video-crop`) or **VLC** (`croppadd`). Also includes a one-click **Copy mpv Hotkeys** button.
 * **Profile Switching** — Return to your previous OBS profile anytime from the tray menu when you want to stream.
 
 ## Requirements

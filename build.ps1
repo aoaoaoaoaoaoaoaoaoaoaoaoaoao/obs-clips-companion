@@ -20,6 +20,7 @@ if (-not (Test-Path $csc)) {
     /r:System.Web.Extensions.dll `
     /r:Microsoft.CSharp.dll `
     (Join-Path $dir "SetupWizard.cs") `
+    (Join-Path $dir "ClipsBrowser.cs") `
     (Join-Path $dir "ClipsCompanion.cs")
 
 if ($LASTEXITCODE -ne 0) {
