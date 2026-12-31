@@ -26,6 +26,11 @@ Lightweight standalone Windows system-tray companion for instant replay clipping
 * `app.ico` — Multi-resolution transparent replay + record-dot icon
 * `companion_settings.json` — Persisted settings & remembered previous OBS profile
 
+## Requirements
+* **Windows 10 (1903+) or Windows 11**, 64-bit *(uses built-in `.NET Framework 4.5+`)*
+* **OBS Studio 31.0+** recommended *(uses built-in `obs-websocket v5`, `obs_nvenc_*_tex`, and `hybrid_mp4`; OBS 28+ minimum for built-in WebSocket v5)*
+* **GPU:** NVIDIA GTX 10-series+ or AMD Radeon RX 400-series+ recommended *(falls back to software `x264` otherwise)*
+
 ## Quick Start (No Building Needed)
 1. Download **`OBS-Clips-Companion-Setup.exe`** (recommended installer) or **`ClipsCompanion.exe`** (portable) from the [Releases](https://github.com/aoaoaoaoaoaoaoaoaoaoaoaoaoao/obs-clips-companion/releases) page.
 2. Make sure **OBS Studio** is installed (Windows 10/11 already includes `.NET Framework 4.x`).
