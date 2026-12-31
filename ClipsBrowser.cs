@@ -561,6 +561,17 @@ namespace ObsClipsCompanion
         {
             _watchButtonsPanel.Controls.Clear();
 
+            if (_settings.CanvasMonitors.Count <= 1)
+            {
+                string label = _settings.CanvasWidth > 0
+                    ? string.Format("Watch Clip  ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+                    : "Watch Clip";
+                var watchBtn = MakeWatchButton(label, true);
+                watchBtn.Click += (s, e) => PlaySelected(null);
+                _watchButtonsPanel.Controls.Add(watchBtn);
+                return;
+            }
+
             string allText = _settings.CanvasWidth > 0
                 ? string.Format("Watch All Monitors  ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
                 : "Watch All Monitors";

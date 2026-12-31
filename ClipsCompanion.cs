@@ -535,6 +535,9 @@ namespace ObsClipsCompanion
             if (string.IsNullOrEmpty(_lastClipPath) || !File.Exists(_lastClipPath)) return;
 
             PlayerHelper.EnsureCanvasLayoutLoaded(_settings);
+            // Single-monitor setup: clicking "Open Last Clip" directly is enough, no submenu needed
+            if (_settings.CanvasMonitors.Count <= 1) return;
+
             string bestPlayer = PlayerHelper.FindMpvPath() != null ? "mpv"
                               : (PlayerHelper.FindVlcPath() != null ? "vlc" : "default");
 
@@ -544,16 +547,13 @@ namespace ObsClipsCompanion
             _openLastItem.DropDownItems.Add(allLabel, null, (s, e) =>
                 PlayerHelper.PlayClip(_lastClipPath, null, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
 
-            if (_settings.CanvasMonitors.Count > 0)
+            _openLastItem.DropDownItems.Add(new ToolStripSeparator());
+            foreach (var mon in _settings.CanvasMonitors)
             {
-                _openLastItem.DropDownItems.Add(new ToolStripSeparator());
-                foreach (var mon in _settings.CanvasMonitors)
-                {
-                    var captured = mon;
-                    string label = string.Format("{0} ({1}×{2})", mon.Name, mon.Width, mon.Height);
-                    _openLastItem.DropDownItems.Add(label, null, (s, e) =>
-                        PlayerHelper.PlayClip(_lastClipPath, captured, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
-                }
+                var captured = mon;
+                string label = string.Format("{0} ({1}×{2})", mon.Name, mon.Width, mon.Height);
+                _openLastItem.DropDownItems.Add(label, null, (s, e) =>
+                    PlayerHelper.PlayClip(_lastClipPath, captured, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
             }
         }
 
