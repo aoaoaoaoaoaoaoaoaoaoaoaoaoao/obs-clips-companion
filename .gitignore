@@ -1,0 +1,14 @@
+# Local user settings & state (never commit)
+companion_settings.json
+last_clip.txt
+
+# Compiled binaries & local shortcuts
+*.exe
+*.lnk
+*.pdb
+
+# IDE / OS noise
+.vs/
+.vscode/
+Thumbs.db
+desktop.ini
