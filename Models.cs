@@ -47,6 +47,8 @@ namespace ObsClipsCompanion
         public string MicDeviceId { get; set; }   // "default", "none", or WASAPI endpoint ID
         public string DesktopAudioDeviceId { get; set; } // "default", "none", or WASAPI endpoint ID
         public bool AllowPcSleep { get; set; }
+        public string SaveHotkey { get; set; }           // e.g. "Ctrl+Alt+S", "F10", "None"
+        public bool SeparateAudioTracks { get; set; }    // True = Track 1 Mixed, Track 2 Desktop, Track 3 Mic
 
         public CompanionSettings()
         {
@@ -67,6 +69,8 @@ namespace ObsClipsCompanion
             MicDeviceId = "default";
             DesktopAudioDeviceId = "default";
             AllowPcSleep = false;
+            SaveHotkey = "Ctrl+Alt+S";
+            SeparateAudioTracks = true;
         }
 
         public static string DataDir
@@ -121,6 +125,7 @@ namespace ObsClipsCompanion
                             s.RecordingFormat = "hybrid_mp4";
                         if (string.IsNullOrEmpty(s.MicDeviceId)) s.MicDeviceId = "default";
                         if (string.IsNullOrEmpty(s.DesktopAudioDeviceId)) s.DesktopAudioDeviceId = "default";
+                        if (string.IsNullOrEmpty(s.SaveHotkey)) s.SaveHotkey = "Ctrl+Alt+S";
                         result = s;
                     }
                 }

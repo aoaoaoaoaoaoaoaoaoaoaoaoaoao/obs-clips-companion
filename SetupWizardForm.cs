@@ -21,12 +21,15 @@ namespace ObsClipsCompanion
         private readonly NumericUpDown _bufferMinutesBox;
         private readonly CheckedListBox _monitorList;
         private readonly TextBox _folderBox;
+        private readonly CheckBox _separateTracksChk;
         private readonly CheckBox _startupChk;
         private readonly CheckBox _allowSleepChk;
         private readonly ComboBox _trayColorBox;
         private readonly ComboBox _formatBox;
         private readonly ComboBox _micBox;
         private readonly ComboBox _speakerBox;
+        private readonly HotkeyCaptureBox _hotkeyBox;
+        private readonly Label _hotkeyStatusLabel;
         private readonly Label _canvasInfoLabel;
         private readonly Label _impactLabel;
         private readonly Label _warningLabel;
@@ -65,7 +68,7 @@ namespace ObsClipsCompanion
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(558, 692);
+            ClientSize = new Size(558, 756);
             BackColor = Color.FromArgb(248, 249, 251);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -246,7 +249,17 @@ namespace ObsClipsCompanion
             }
             if (_micBox.Items.Count > 0) _micBox.SelectedIndex = micIdx;
             Controls.Add(_micBox);
-            y += 36;
+            y += 34;
+
+            _separateTracksChk = new CheckBox
+            {
+                Text = "Save 3 audio tracks (Track 1: Mixed, Track 2: Desktop, Track 3: Mic)",
+                Checked = _settings.SeparateAudioTracks,
+                Location = new Point(22, y),
+                AutoSize = true
+            };
+            Controls.Add(_separateTracksChk);
+            y += 28;
 
             _startupChk = new CheckBox
             {
@@ -294,6 +307,26 @@ namespace ObsClipsCompanion
             };
             Controls.Add(sleepHint);
             y += 26;
+
+            Controls.Add(new Label { Text = "Save Hotkey:", Location = new Point(22, y + 3), AutoSize = true });
+            _hotkeyBox = new HotkeyCaptureBox
+            {
+                Text = string.IsNullOrEmpty(_settings.SaveHotkey) ? "Ctrl+Alt+S" : _settings.SaveHotkey,
+                Location = new Point(115, y),
+                Size = new Size(165, 26)
+            };
+            Controls.Add(_hotkeyBox);
+
+            _hotkeyStatusLabel = new Label
+            {
+                Location = new Point(290, y + 3),
+                Size = new Size(245, 22),
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+            };
+            Controls.Add(_hotkeyStatusLabel);
+            _hotkeyBox.HotkeyChanged += UpdateHotkeyStatus;
+            UpdateHotkeyStatus();
+            y += 34;
 
             var infoBox = new GroupBox
             {
@@ -359,6 +392,28 @@ namespace ObsClipsCompanion
                 if (m != null) sel.Add(m);
             }
             return sel;
+        }
+
+        private void UpdateHotkeyStatus()
+        {
+            string hk = _hotkeyBox.Text;
+            if (string.IsNullOrWhiteSpace(hk) || hk.Equals("None", StringComparison.OrdinalIgnoreCase))
+            {
+                _hotkeyStatusLabel.ForeColor = Color.FromArgb(100, 110, 125);
+                _hotkeyStatusLabel.Text = "Disabled (Esc to clear)";
+                return;
+            }
+            bool ok = HotkeyHelper.IsAvailable(hk, _settings.SaveHotkey, Handle);
+            if (ok)
+            {
+                _hotkeyStatusLabel.ForeColor = Color.FromArgb(39, 174, 96);
+                _hotkeyStatusLabel.Text = "✓ Available";
+            }
+            else
+            {
+                _hotkeyStatusLabel.ForeColor = Color.FromArgb(192, 57, 43);
+                _hotkeyStatusLabel.Text = "⚠ Conflicts with another app!";
+            }
         }
 
         private void UpdatePreview()
@@ -473,6 +528,8 @@ namespace ObsClipsCompanion
             _settings.BufferMinutes = (int)_bufferMinutesBox.Value;
             _settings.ClipsFolder = _folderBox.Text.Trim();
             _settings.SelectedMonitorIds = sel.Select(m => m.HardwareId).ToList();
+            _settings.SaveHotkey = string.IsNullOrEmpty(_hotkeyBox.Text) ? "Ctrl+Alt+S" : _hotkeyBox.Text;
+            _settings.SeparateAudioTracks = _separateTracksChk.Checked;
             _settings.TrayIconColor = _trayColorBox.SelectedItem.ToString();
             var selectedMic = _micBox.SelectedItem as AudioDeviceInfo;
             _settings.MicDeviceId = selectedMic != null ? selectedMic.Id : "default";

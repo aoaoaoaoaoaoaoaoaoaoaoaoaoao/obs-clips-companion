@@ -126,7 +126,7 @@ namespace ObsClipsCompanion
             _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));
 
             _statusItem = new ToolStripMenuItem("Status: Starting...") { Enabled = false };
-            _saveItem = new ToolStripMenuItem("Save Replay (Ctrl+Alt+S)", null, (s, e) => SaveReplayAsync());
+            _saveItem = new ToolStripMenuItem("Save Replay (" + _settings.SaveHotkey + ")", null, (s, e) => SaveReplayAsync());
             _saveItem.Font = new Font(_saveItem.Font, FontStyle.Bold);
             _toggleItem = new ToolStripMenuItem("Start Replay Buffer", null, (s, e) => ToggleReplayBufferAsync());
             _openLastItem = new ToolStripMenuItem("Open Last Clip") { Enabled = false };
@@ -167,6 +167,7 @@ namespace ObsClipsCompanion
             _trayIcon.DoubleClick += (s, e) => SaveReplayAsync();
 
             _hotkeyWindow = new HotkeyWindow(OnHotkeyPressed);
+            RegisterConfiguredHotkey();
             _tooltipTimer = new System.Windows.Forms.Timer { Interval = 5000 };
             _tooltipTimer.Tick += async (s, e) =>
             {
@@ -184,11 +185,6 @@ namespace ObsClipsCompanion
             };
             _tooltipTimer.Start();
             LoadLastClip();
-            if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S))
-            {
-                AppLog.Warn("Could not register global hotkey Ctrl+Alt+S.");
-                ShowBalloon("Hotkey Warning", "Could not register Ctrl+Alt+S (already in use). You can still double-click the tray icon to save.", ToolTipIcon.Warning);
-            }
 
             EnsureObsRunning();
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -210,6 +206,34 @@ namespace ObsClipsCompanion
                 _bufferStartedUtc = null;
                 EnsureObsRunning();
             });
+        }
+
+        private void RegisterConfiguredHotkey()
+        {
+            try { UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID); } catch { }
+            string hk = string.IsNullOrEmpty(_settings.SaveHotkey) ? "Ctrl+Alt+S" : _settings.SaveHotkey;
+            if (hk.Equals("None", StringComparison.OrdinalIgnoreCase))
+            {
+                _saveItem.Text = "Save Replay";
+                AppLog.Info("Global save hotkey disabled (tray icon only).");
+                return;
+            }
+            _saveItem.Text = "Save Replay (" + hk + ")";
+
+            uint mods, vk;
+            if (!HotkeyHelper.TryParse(hk, out mods, out vk))
+            {
+                AppLog.Warn("Invalid hotkey format: " + hk + "; falling back to Ctrl+Alt+S.");
+                hk = "Ctrl+Alt+S";
+                HotkeyHelper.TryParse(hk, out mods, out vk);
+                _saveItem.Text = "Save Replay (" + hk + ")";
+            }
+
+            if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, mods, vk))
+            {
+                AppLog.Warn("Could not register global hotkey " + hk);
+                ShowBalloon("Hotkey Conflict", hk + " is already used by another app. Change it in Settings or double-click the tray icon to save.", ToolTipIcon.Warning);
+            }
         }
 
         private void OnHotkeyPressed()
@@ -362,6 +386,7 @@ namespace ObsClipsCompanion
 
             // Run shortcut/COM/UAC extras on the UI (STA) thread so WScript.Shell never fails on a background thread
             SetupWizardForm.ApplyDeferredExtras(_settings, wantStartup, wantSleep);
+            RegisterConfiguredHotkey();
 
             UpdateUi("Applying new settings...", false, false);
             Task.Run(async () =>

@@ -70,6 +70,10 @@ namespace ObsClipsCompanion
                                 if (fmt == "hybrid_mp4" || fmt == "mkv" || fmt == "mp4" || fmt == "mov")
                                     settings.RecordingFormat = fmt;
                             }
+                            else if (line.StartsWith("RecTracks=") && int.TryParse(line.Substring(10).Trim(), out parsed))
+                            {
+                                settings.SeparateAudioTracks = (parsed & 6) != 0;
+                            }
                         }
                     }
                 }
@@ -183,6 +187,7 @@ namespace ObsClipsCompanion
             if (settings.BufferMinutes >= 5 && ramCapMb < 1536) ramCapMb = 1536;
 
             int audioKbps = settings.QualityPreset == "Light" ? 128 : 192;
+            int recTracks = settings.SeparateAudioTracks ? 7 : 1; // 7 = Tracks 1+2+3 (Mix/Desktop/Mic), 1 = Track 1 only
             string escapedFolder = settings.ClipsFolder.Replace("\\", "\\\\");
 
             string basicIni = string.Format(
@@ -224,7 +229,7 @@ IPFamily=IPv4+IPv6
 TrackIndex=1
 RecType=Standard
 RecSplitFileType=Time
-RecTracks=1
+RecTracks={9}
 FLVTrack=1
 FFOutputToFile=true
 FFFormat=
@@ -240,8 +245,8 @@ RecRescaleRes={0}x{1}
 FFRescaleRes={0}x{1}
 Encoder={3}
 Track1Bitrate={4}
-Track2Bitrate=192
-Track3Bitrate=192
+Track2Bitrate={4}
+Track3Bitrate={4}
 Track4Bitrate=192
 Track5Bitrate=192
 Track6Bitrate=192
@@ -277,7 +282,7 @@ RecRBTime={6}
 RecRBSize={7}
 RecRBPrefix=Clip
 ",
-                canvas.Width, canvas.Height, settings.Fps, settings.Codec, audioKbps, escapedFolder, bufferSec, ramCapMb, settings.RecordingFormat);
+                canvas.Width, canvas.Height, settings.Fps, settings.Codec, audioKbps, escapedFolder, bufferSec, ramCapMb, settings.RecordingFormat, recTracks);
 
             File.WriteAllText(Path.Combine(profileDir, "basic.ini"), basicIni, new UTF8Encoding(false));
 
@@ -466,13 +471,16 @@ RecRBPrefix=Clip
                 };
             }
 
+            int deskMixers = settings.SeparateAudioTracks ? 3 : 1; // Track 1 (Mix) + Track 2 (Desktop)
+            int micMixers = settings.SeparateAudioTracks ? 5 : 1;  // Track 1 (Mix) + Track 3 (Mic)
+
             sceneDoc["DesktopAudioDevice1"] = UpdateAudioDeviceNode(
                 sceneDoc.ContainsKey("DesktopAudioDevice1") ? sceneDoc["DesktopAudioDevice1"] as Dictionary<string, object> : null,
-                "Desktop Audio", "wasapi_output_capture", obsDesktopId, !desktopMuted, desktopMuted);
+                "Desktop Audio", "wasapi_output_capture", obsDesktopId, !desktopMuted, desktopMuted, deskMixers);
 
             sceneDoc["AuxAudioDevice1"] = UpdateAudioDeviceNode(
                 sceneDoc.ContainsKey("AuxAudioDevice1") ? sceneDoc["AuxAudioDevice1"] as Dictionary<string, object> : null,
-                "Mic/Aux", "wasapi_input_capture", obsMicId, !micMuted, micMuted);
+                "Mic/Aux", "wasapi_input_capture", obsMicId, !micMuted, micMuted, micMixers);
 
             sceneDoc["sources"] = sources;
 
@@ -528,7 +536,7 @@ RecRBPrefix=Clip
 
         private static Dictionary<string, object> UpdateAudioDeviceNode(
             Dictionary<string, object> existing, string defaultName, string sourceId,
-            string deviceId, bool enabled, bool muted)
+            string deviceId, bool enabled, bool muted, int mixers)
         {
             if (existing == null)
             {
@@ -536,7 +544,7 @@ RecRBPrefix=Clip
                 {
                     { "prev_ver", 537001986 }, { "name", defaultName }, { "uuid", Guid.NewGuid().ToString() },
                     { "id", sourceId }, { "versioned_id", sourceId },
-                    { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                    { "mixers", mixers }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
                     { "monitoring_type", 0 }, { "private_settings", new Dictionary<string, object>() }
                 };
             }
@@ -547,6 +555,7 @@ RecRBPrefix=Clip
             existing["settings"] = st;
             existing["enabled"] = enabled;
             existing["muted"] = muted;
+            existing["mixers"] = mixers;
             return existing;
         }
 

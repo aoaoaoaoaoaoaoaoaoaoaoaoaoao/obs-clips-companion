@@ -22,6 +22,7 @@ if (-not (Test-Path $csc)) {
     (Join-Path $dir "AppLog.cs") `
     (Join-Path $dir "Models.cs") `
     (Join-Path $dir "ShortcutHelper.cs") `
+    (Join-Path $dir "HotkeyHelper.cs") `
     (Join-Path $dir "HardwareDetector.cs") `
     (Join-Path $dir "ObsConfigWriter.cs") `
     (Join-Path $dir "ClipLayoutStore.cs") `
