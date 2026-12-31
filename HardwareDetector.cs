@@ -284,13 +284,21 @@ namespace ObsClipsCompanion
                     info.SupportedCodecs.Add(new CodecOption { Id = "obs_qsv11_v2", Label = "QuickSync H.264 - 4K max", MaxWidth = 4096, MaxHeight = 4096 });
                     info.DefaultCodec = "obs_qsv11_hevc";
                 }
-                else
+                else if (upper.Contains("IRIS XE") || Regex.IsMatch(upper, @"\bUHD\s*(GRAPHICS\s*)?7\d\d"))
                 {
-                    info.Generation = "Intel QuickSync";
+                    info.Generation = "Intel Iris Xe / UHD 7xx (QuickSync)";
                     info.SupportsHevcBFrames = true;
                     info.SupportedCodecs.Add(new CodecOption { Id = "obs_qsv11_hevc", Label = "QuickSync HEVC (H.265) - 8K max", MaxWidth = 8192, MaxHeight = 4352 });
                     info.SupportedCodecs.Add(new CodecOption { Id = "obs_qsv11_v2", Label = "QuickSync H.264 - 4K max", MaxWidth = 4096, MaxHeight = 4096 });
                     info.DefaultCodec = "obs_qsv11_hevc";
+                }
+                else
+                {
+                    info.Generation = "Older Intel iGPU (QuickSync)";
+                    info.SupportsHevcBFrames = false;
+                    info.SupportedCodecs.Add(new CodecOption { Id = "obs_qsv11_v2", Label = "QuickSync H.264 - 4K max", MaxWidth = 4096, MaxHeight = 4096 });
+                    info.SupportedCodecs.Add(new CodecOption { Id = "obs_qsv11_hevc", Label = "QuickSync HEVC (H.265) - 4K max", MaxWidth = 4096, MaxHeight = 4096 });
+                    info.DefaultCodec = "obs_qsv11_v2";
                 }
             }
             else
