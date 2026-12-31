@@ -3,10 +3,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using ObsClipsCompanion;
 
 namespace ObsClipsInstaller
 {
@@ -109,12 +110,31 @@ namespace ObsClipsInstaller
 
         public static void StopRunningCompanion()
         {
+            // Ask cleanly first, fall back to Kill only if still unresponsive
+            try
+            {
+                var psi = new ProcessStartInfo("taskkill", "/IM ClipsCompanion.exe")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                };
+                var tk = Process.Start(psi);
+                if (tk != null) tk.WaitForExit(1500);
+            }
+            catch { }
+
+            for (int i = 0; i < 6; i++)
+            {
+                if (Process.GetProcessesByName("ClipsCompanion").Length == 0) return;
+                Thread.Sleep(200);
+            }
+
             foreach (var p in Process.GetProcessesByName("ClipsCompanion"))
             {
                 try
                 {
                     p.Kill();
-                    p.WaitForExit(3000);
+                    p.WaitForExit(2000);
                 }
                 catch { }
             }
@@ -123,21 +143,6 @@ namespace ObsClipsInstaller
         private static void DeleteFileSafe(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch { }
-        }
-
-        public static void CreateShortcut(string lnkPath, string targetExe, string workDir, string description)
-        {
-            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType == null) return;
-            dynamic shell = Activator.CreateInstance(shellType);
-            dynamic shortcut = shell.CreateShortcut(lnkPath);
-            shortcut.TargetPath = targetExe;
-            shortcut.WorkingDirectory = workDir;
-            shortcut.IconLocation = targetExe + ",0";
-            shortcut.Description = description;
-            shortcut.Save();
-            Marshal.ReleaseComObject(shortcut);
-            Marshal.ReleaseComObject(shell);
         }
     }
 
@@ -257,71 +262,78 @@ namespace ObsClipsInstaller
             _installBtn.Enabled = false;
             _statusLabel.ForeColor = Color.FromArgb(60, 70, 85);
             _statusLabel.Text = "Installing...";
-            Application.DoEvents();
 
-            try
+            bool makeStartMenu = _startMenuChk.Checked;
+            bool makeDesktop = _desktopChk.Checked;
+            bool makeStartup = _startupChk.Checked;
+            bool launchAfter = _launchChk.Checked;
+
+            Task.Run(() =>
             {
-                Program.StopRunningCompanion();
-
-                string dir = Program.InstallDir;
-                Directory.CreateDirectory(dir);
-
-                string exePath = Path.Combine(dir, Program.ExeName);
-                string icoPath = Path.Combine(dir, "app.ico");
-                string uninstPath = Path.Combine(dir, Program.UninstExeName);
-
-                ExtractResource("ClipsCompanion.exe", exePath);
-                ExtractResource("app.ico", icoPath);
-
-                // Copy this installer as Uninstall.exe for Windows Installed Apps
-                string selfPath = Assembly.GetExecutingAssembly().Location;
-                if (!string.Equals(selfPath, uninstPath, StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    File.Copy(selfPath, uninstPath, true);
-                }
+                    Program.StopRunningCompanion();
 
-                string desc = "Instant replay clipping companion for single or multiple monitors using OBS Studio";
-                if (_startMenuChk.Checked)
-                    Program.CreateShortcut(Program.StartMenuShortcut, exePath, dir, desc);
+                    string dir = Program.InstallDir;
+                    Directory.CreateDirectory(dir);
 
-                if (_desktopChk.Checked)
-                    Program.CreateShortcut(Program.DesktopShortcut, exePath, dir, desc);
+                    string exePath = Path.Combine(dir, Program.ExeName);
+                    string icoPath = Path.Combine(dir, "app.ico");
+                    string uninstPath = Path.Combine(dir, Program.UninstExeName);
 
-                if (_startupChk.Checked)
-                    Program.CreateShortcut(Program.StartupShortcut, exePath, dir, desc);
+                    ExtractResource("ClipsCompanion.exe", exePath);
+                    ExtractResource("app.ico", icoPath);
 
-                // Register per-user Add/Remove Programs entry
-                using (var key = Registry.CurrentUser.CreateSubKey(Program.UninstallRegKey))
-                {
-                    if (key != null)
+                    string selfPath = Assembly.GetExecutingAssembly().Location;
+                    if (!string.Equals(selfPath, uninstPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        key.SetValue("DisplayName", Program.AppName);
-                        key.SetValue("DisplayVersion", Program.AppVersion);
-                        key.SetValue("Publisher", "OBS Clips Companion");
-                        key.SetValue("DisplayIcon", exePath + ",0");
-                        key.SetValue("InstallLocation", dir);
-                        key.SetValue("UninstallString", "\"" + uninstPath + "\" --uninstall");
-                        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                        key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                        File.Copy(selfPath, uninstPath, true);
                     }
+
+                    string desc = "Instant replay clipping companion for single or multiple monitors using OBS Studio";
+                    if (makeStartMenu)
+                        ShortcutHelper.CreateShortcut(Program.StartMenuShortcut, exePath, dir, desc);
+                    if (makeDesktop)
+                        ShortcutHelper.CreateShortcut(Program.DesktopShortcut, exePath, dir, desc);
+                    if (makeStartup)
+                        ShortcutHelper.CreateShortcut(Program.StartupShortcut, exePath, dir, desc);
+
+                    using (var key = Registry.CurrentUser.CreateSubKey(Program.UninstallRegKey))
+                    {
+                        if (key != null)
+                        {
+                            key.SetValue("DisplayName", Program.AppName);
+                            key.SetValue("DisplayVersion", Program.AppVersion);
+                            key.SetValue("Publisher", "OBS Clips Companion");
+                            key.SetValue("DisplayIcon", exePath + ",0");
+                            key.SetValue("InstallLocation", dir);
+                            key.SetValue("UninstallString", "\"" + uninstPath + "\" --uninstall");
+                            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                        }
+                    }
+
+                    BeginInvoke((Action)(() =>
+                    {
+                        _statusLabel.ForeColor = Color.FromArgb(39, 174, 96);
+                        _statusLabel.Text = "Installed successfully!";
+                        if (launchAfter && File.Exists(exePath))
+                        {
+                            Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = dir, UseShellExecute = true });
+                        }
+                        Close();
+                    }));
                 }
-
-                _statusLabel.ForeColor = Color.FromArgb(39, 174, 96);
-                _statusLabel.Text = "Installed successfully!";
-
-                if (_launchChk.Checked && File.Exists(exePath))
+                catch (Exception ex)
                 {
-                    Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = dir, UseShellExecute = true });
+                    BeginInvoke((Action)(() =>
+                    {
+                        _statusLabel.ForeColor = Color.FromArgb(192, 57, 43);
+                        _statusLabel.Text = "Install failed: " + ex.Message;
+                        _installBtn.Enabled = true;
+                    }));
                 }
-
-                Close();
-            }
-            catch (Exception ex)
-            {
-                _statusLabel.ForeColor = Color.FromArgb(192, 57, 43);
-                _statusLabel.Text = "Install failed: " + ex.Message;
-                _installBtn.Enabled = true;
-            }
+            });
         }
 
         private static void ExtractResource(string resourceName, string targetPath)

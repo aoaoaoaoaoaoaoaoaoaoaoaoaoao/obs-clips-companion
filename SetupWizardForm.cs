@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace ObsClipsCompanion
@@ -474,24 +473,17 @@ namespace ObsClipsCompanion
             {
                 if (enable)
                 {
-                    // Uses actual running executable path so portable downloads (e.g. OBS-Clips-Companion.exe) work too
                     string exePath = Application.ExecutablePath;
                     if (!File.Exists(exePath)) return;
-                    Type shellType = Type.GetTypeFromProgID("WScript.Shell");
-                    if (shellType == null) return;
-                    dynamic shell = Activator.CreateInstance(shellType);
-                    dynamic sc = shell.CreateShortcut(lnkPath);
-                    sc.TargetPath = exePath;
-                    sc.WorkingDirectory = Path.GetDirectoryName(exePath);
-                    sc.IconLocation = exePath + ",0";
-                    sc.Description = "Instant replay clipping companion for single or multiple monitors using OBS Studio";
-                    sc.Save();
-                    Marshal.ReleaseComObject(sc);
-                    Marshal.ReleaseComObject(shell);
+                    ShortcutHelper.CreateShortcut(
+                        lnkPath,
+                        exePath,
+                        Path.GetDirectoryName(exePath),
+                        "Instant replay clipping companion for single or multiple monitors using OBS Studio");
                 }
-                else if (File.Exists(lnkPath))
+                else
                 {
-                    File.Delete(lnkPath);
+                    ShortcutHelper.DeleteIfExists(lnkPath);
                 }
             }
             catch (Exception ex)

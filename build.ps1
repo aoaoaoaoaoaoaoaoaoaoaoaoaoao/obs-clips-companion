@@ -21,6 +21,7 @@ if (-not (Test-Path $csc)) {
     /r:Microsoft.CSharp.dll `
     (Join-Path $dir "AppLog.cs") `
     (Join-Path $dir "Models.cs") `
+    (Join-Path $dir "ShortcutHelper.cs") `
     (Join-Path $dir "HardwareDetector.cs") `
     (Join-Path $dir "ObsConfigWriter.cs") `
     (Join-Path $dir "ClipLayoutStore.cs") `
@@ -41,6 +42,7 @@ if ($LASTEXITCODE -ne 0) {
     /r:Microsoft.CSharp.dll `
     "/resource:$exe,ClipsCompanion.exe" `
     "/resource:$icoPath,app.ico" `
+    (Join-Path $dir "ShortcutHelper.cs") `
     (Join-Path $dir "Installer.cs")
 
 if ($LASTEXITCODE -ne 0) {

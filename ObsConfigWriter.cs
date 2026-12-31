@@ -479,9 +479,10 @@ RecRBPrefix=Clip
             File.WriteAllText(sceneFilePath, js.Serialize(sceneDoc), new UTF8Encoding(false));
 
             string wsCfg = Path.Combine(ObsAppData, @"plugin_config\obs-websocket\config.json");
-            if (File.Exists(wsCfg))
+            try
             {
-                try
+                Directory.CreateDirectory(Path.GetDirectoryName(wsCfg));
+                if (File.Exists(wsCfg))
                 {
                     var ws = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(wsCfg));
                     if (ws != null)
@@ -490,12 +491,39 @@ RecRBPrefix=Clip
                         File.WriteAllText(wsCfg, js.Serialize(ws), new UTF8Encoding(false));
                     }
                 }
-                catch (Exception ex) { AppLog.Error("Failed enabling obs-websocket in config.json", ex); }
+                else
+                {
+                    // Fresh OBS install never opened before: create default obs-websocket v5 config with auth enabled
+                    var defaultWs = new Dictionary<string, object>
+                    {
+                        { "alerts_enabled", false },
+                        { "auth_required", true },
+                        { "first_load", false },
+                        { "server_enabled", true },
+                        { "server_password", GenerateRandomPassword(16) },
+                        { "server_port", 4455 }
+                    };
+                    File.WriteAllText(wsCfg, js.Serialize(defaultWs), new UTF8Encoding(false));
+                    AppLog.Info("Created initial obs-websocket config.json for fresh OBS install.");
+                }
             }
+            catch (Exception ex) { AppLog.Error("Failed configuring obs-websocket config.json", ex); }
 
             settings.Save();
             AppLog.Info(string.Format("Applied settings: {0}x{1} @ {2}fps, {3}, {4}, {5} min buffer, cap {6} MB",
                 canvas.Width, canvas.Height, settings.Fps, settings.Codec, settings.QualityPreset, settings.BufferMinutes, ramCapMb));
+        }
+
+        private static string GenerateRandomPassword(int length)
+        {
+            const string chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            var bytes = new byte[length];
+            using (var rng = new System.Security.Cryptography.RNGCryptoServiceProvider())
+                rng.GetBytes(bytes);
+            var sb = new StringBuilder(length);
+            for (int i = 0; i < length; i++)
+                sb.Append(chars[bytes[i] % chars.Length]);
+            return sb.ToString();
         }
 
         private static Dictionary<string, object> UpdateAudioDeviceNode(

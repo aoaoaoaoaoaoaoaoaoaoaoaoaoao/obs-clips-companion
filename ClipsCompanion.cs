@@ -168,7 +168,18 @@ namespace ObsClipsCompanion
 
         private void EnsureObsRunning()
         {
-            if (Process.GetProcessesByName("obs64").Length > 0) return;
+            var clipsPids = HardwareDetector.FindClipsObsPids(_launchedObsPid);
+            if (clipsPids.Count > 0)
+            {
+                _launchedObsPid = clipsPids[0];
+                return;
+            }
+
+            bool otherObsRunning = Process.GetProcessesByName("obs64").Length > 0;
+            if (otherObsRunning)
+            {
+                AppLog.Warn("Another OBS instance is already running (not on Clips profile). Launching Clips with --multi.");
+            }
 
             string obsExe = HardwareDetector.FindObsExePath(_settings.ObsExePath);
             if (obsExe == null)
@@ -179,13 +190,16 @@ namespace ObsClipsCompanion
                 return;
             }
 
+            string args = string.Format(
+                "{0}--profile \"{1}\" --collection \"{2}\" --startreplaybuffer --minimize-to-tray --disable-shutdown-check",
+                otherObsRunning ? "--multi " : "",
+                ObsProfile, ObsCollection);
+
             var psi = new ProcessStartInfo
             {
                 FileName = obsExe,
                 WorkingDirectory = Path.GetDirectoryName(obsExe),
-                Arguments = string.Format(
-                    "--profile \"{0}\" --collection \"{1}\" --startreplaybuffer --minimize-to-tray --disable-shutdown-check",
-                    ObsProfile, ObsCollection),
+                Arguments = args,
                 UseShellExecute = false
             };
 
