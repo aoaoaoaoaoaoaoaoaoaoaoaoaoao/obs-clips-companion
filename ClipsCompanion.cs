@@ -111,6 +111,7 @@ namespace ObsClipsCompanion
         private long _prevOutputSkipped = -1;
         private long _prevRenderTotal = -1;
         private long _prevRenderSkipped = -1;
+        private double _obsMemoryMb = -1;
         private readonly System.Windows.Forms.Timer _tooltipTimer;
 
         public CompanionContext(CompanionSettings settings)
@@ -581,6 +582,13 @@ namespace ObsClipsCompanion
             _prevOutputSkipped = -1;
             _prevRenderTotal = -1;
             _prevRenderSkipped = -1;
+            _obsMemoryMb = -1;
+        }
+
+        private static string FormatMemoryMb(double mb)
+        {
+            if (mb >= 1024.0) return string.Format("{0:0.0} GB", mb / 1024.0);
+            return string.Format("{0:0} MB", mb);
         }
 
         private string FormatBufferingStatus()
@@ -589,14 +597,15 @@ namespace ObsClipsCompanion
 
             int targetSec = Math.Max(1, _settings.BufferMinutes) * 60;
             string lagTag = _perfWarning ? string.Format(" [LAG: {0}% dropped]", _perfSkipPct) : "";
+            string memTag = _obsMemoryMb > 0 ? (", " + FormatMemoryMb(_obsMemoryMb)) : "";
             if (!_bufferStartedUtc.HasValue)
-                return string.Format("Buffering ({0} min, {1} fps){2}", _settings.BufferMinutes, _settings.Fps, lagTag);
+                return string.Format("Buffering ({0} min{1}){2}", _settings.BufferMinutes, memTag, lagTag);
 
             int elapsedSec = Math.Max(0, (int)(DateTime.UtcNow - _bufferStartedUtc.Value).TotalSeconds);
             if (elapsedSec >= targetSec)
-                return string.Format("Buffering ({0} full, {1} fps){2}", FormatDuration(targetSec), _settings.Fps, lagTag);
+                return string.Format("Buffering ({0} full{1}){2}", FormatDuration(targetSec), memTag, lagTag);
 
-            return string.Format("Buffering ({0} / {1}, {2} fps){3}", FormatDuration(elapsedSec), FormatDuration(targetSec), _settings.Fps, lagTag);
+            return string.Format("Buffering ({0} / {1}{2}){3}", FormatDuration(elapsedSec), FormatDuration(targetSec), memTag, lagTag);
         }
 
         private static string FormatDuration(int totalSeconds)
@@ -737,6 +746,8 @@ namespace ObsClipsCompanion
                 long outSkip = rd.ContainsKey("outputSkippedFrames") ? Convert.ToInt64(rd["outputSkippedFrames"]) : 0;
                 long renTotal = rd.ContainsKey("renderTotalFrames") ? Convert.ToInt64(rd["renderTotalFrames"]) : 0;
                 long renSkip = rd.ContainsKey("renderSkippedFrames") ? Convert.ToInt64(rd["renderSkippedFrames"]) : 0;
+                if (rd.ContainsKey("memoryUsage"))
+                    _obsMemoryMb = Convert.ToDouble(rd["memoryUsage"]);
 
                 if (_prevOutputTotal >= 0 && outTotal >= _prevOutputTotal && renTotal >= _prevRenderTotal)
                 {
