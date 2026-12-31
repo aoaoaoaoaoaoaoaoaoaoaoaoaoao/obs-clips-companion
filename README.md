@@ -28,9 +28,9 @@ Lightweight standalone Windows system-tray companion for instant replay clipping
 
 ## Rebuild
 ```powershell
-& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ `
-  /win32icon:app.ico /out:ClipsCompanion.exe `
-  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Management.dll `
-  /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
-  SetupWizard.cs ClipsCompanion.cs
+.\build.ps1
 ```
+
+## Notes
+Built with AI assistance (Antigravity / Gemini) based on my requirements, testing, and layout preferences.
+
