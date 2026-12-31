@@ -508,6 +508,7 @@ namespace ObsClipsCompanion
         private void SaveLastClip(string path)
         {
             _lastClipPath = path;
+            ClipLayoutStore.RecordClip(path, _settings);
             try
             {
                 Directory.CreateDirectory(CompanionSettings.DataDir);
@@ -534,26 +535,26 @@ namespace ObsClipsCompanion
             _openLastItem.DropDownItems.Clear();
             if (string.IsNullOrEmpty(_lastClipPath) || !File.Exists(_lastClipPath)) return;
 
-            PlayerHelper.EnsureCanvasLayoutLoaded(_settings);
-            // Single-monitor setup: clicking "Open Last Clip" directly is enough, no submenu needed
-            if (_settings.CanvasMonitors.Count <= 1) return;
+            var layout = ClipLayoutStore.GetForClip(_lastClipPath, _settings);
+            // Single-monitor clip: clicking "Open Last Clip" directly is enough, no submenu needed
+            if (layout.Monitors.Count <= 1) return;
 
             string bestPlayer = PlayerHelper.FindMpvPath() != null ? "mpv"
                               : (PlayerHelper.FindVlcPath() != null ? "vlc" : "default");
 
-            string allLabel = _settings.CanvasWidth > 0
-                ? string.Format("All Monitors ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+            string allLabel = layout.CanvasWidth > 0
+                ? string.Format("All Monitors ({0}×{1})", layout.CanvasWidth, layout.CanvasHeight)
                 : "All Monitors";
             _openLastItem.DropDownItems.Add(allLabel, null, (s, e) =>
-                PlayerHelper.PlayClip(_lastClipPath, null, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
+                PlayerHelper.PlayClip(_lastClipPath, null, layout.CanvasWidth, layout.CanvasHeight, bestPlayer));
 
             _openLastItem.DropDownItems.Add(new ToolStripSeparator());
-            foreach (var mon in _settings.CanvasMonitors)
+            foreach (var mon in layout.Monitors)
             {
                 var captured = mon;
                 string label = string.Format("{0} ({1}×{2})", mon.Name, mon.Width, mon.Height);
                 _openLastItem.DropDownItems.Add(label, null, (s, e) =>
-                    PlayerHelper.PlayClip(_lastClipPath, captured, _settings.CanvasWidth, _settings.CanvasHeight, bestPlayer));
+                    PlayerHelper.PlayClip(_lastClipPath, captured, layout.CanvasWidth, layout.CanvasHeight, bestPlayer));
             }
         }
 

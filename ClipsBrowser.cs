@@ -13,6 +13,120 @@ using System.Windows.Forms;
 
 namespace ObsClipsCompanion
 {
+    public class SavedClipLayout
+    {
+        public int CanvasWidth { get; set; }
+        public int CanvasHeight { get; set; }
+        public List<CanvasMonitorLayout> Monitors { get; set; }
+
+        public SavedClipLayout()
+        {
+            Monitors = new List<CanvasMonitorLayout>();
+        }
+    }
+
+    public static class ClipLayoutStore
+    {
+        private static string StorePath
+        {
+            get { return Path.Combine(CompanionSettings.DataDir, "clips_layouts.json"); }
+        }
+
+        private static Dictionary<string, SavedClipLayout> LoadRaw()
+        {
+            var js = new JavaScriptSerializer();
+            try
+            {
+                if (File.Exists(StorePath))
+                {
+                    var dict = js.Deserialize<Dictionary<string, SavedClipLayout>>(File.ReadAllText(StorePath));
+                    if (dict != null)
+                        return new Dictionary<string, SavedClipLayout>(dict, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+            catch { }
+            return new Dictionary<string, SavedClipLayout>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static void SaveRaw(Dictionary<string, SavedClipLayout> dict)
+        {
+            try
+            {
+                Directory.CreateDirectory(CompanionSettings.DataDir);
+                var js = new JavaScriptSerializer();
+                File.WriteAllText(StorePath, js.Serialize(dict), new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        public static void RecordClip(string clipPath, CompanionSettings settings)
+        {
+            if (string.IsNullOrEmpty(clipPath)) return;
+            PlayerHelper.EnsureCanvasLayoutLoaded(settings);
+            if (settings.CanvasMonitors == null || settings.CanvasMonitors.Count == 0) return;
+
+            var dict = LoadRaw();
+            PruneMissing(dict);
+            dict[clipPath] = new SavedClipLayout
+            {
+                CanvasWidth = settings.CanvasWidth,
+                CanvasHeight = settings.CanvasHeight,
+                Monitors = settings.CanvasMonitors.Select(m => new CanvasMonitorLayout
+                {
+                    Name = m.Name,
+                    HardwareId = m.HardwareId,
+                    X = m.X,
+                    Y = m.Y,
+                    Width = m.Width,
+                    Height = m.Height
+                }).ToList()
+            };
+            SaveRaw(dict);
+        }
+
+        public static SavedClipLayout GetForClip(string clipPath, CompanionSettings fallbackSettings)
+        {
+            if (!string.IsNullOrEmpty(clipPath))
+            {
+                var dict = LoadRaw();
+                SavedClipLayout found;
+                if (dict.TryGetValue(clipPath, out found) && found != null && found.Monitors != null && found.Monitors.Count > 0)
+                    return found;
+            }
+
+            PlayerHelper.EnsureCanvasLayoutLoaded(fallbackSettings);
+            return new SavedClipLayout
+            {
+                CanvasWidth = fallbackSettings.CanvasWidth,
+                CanvasHeight = fallbackSettings.CanvasHeight,
+                Monitors = fallbackSettings.CanvasMonitors ?? new List<CanvasMonitorLayout>()
+            };
+        }
+
+        public static void RemoveClip(string clipPath)
+        {
+            if (string.IsNullOrEmpty(clipPath)) return;
+            var dict = LoadRaw();
+            bool removed = dict.Remove(clipPath);
+            int pruned = PruneMissing(dict);
+            if (removed || pruned > 0) SaveRaw(dict);
+        }
+
+        public static void PruneNow()
+        {
+            var dict = LoadRaw();
+            if (dict.Count == 0) return;
+            if (PruneMissing(dict) > 0) SaveRaw(dict);
+        }
+
+        private static int PruneMissing(Dictionary<string, SavedClipLayout> dict)
+        {
+            var dead = dict.Keys.Where(k => !File.Exists(k)).ToList();
+            foreach (var k in dead) dict.Remove(k);
+            return dead.Count;
+        }
+    }
+
     public static class ThumbnailHelper
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -394,6 +508,7 @@ namespace ObsClipsCompanion
         private readonly string _mpvPath;
         private readonly string _vlcPath;
         private int _thumbGen = 0;
+        private SavedClipLayout _activeLayout;
 
         private class PlayerOption
         {
@@ -473,7 +588,13 @@ namespace ObsClipsCompanion
                 WrapContents = false,
                 AutoScroll = true
             };
-            BuildWatchButtons();
+            _activeLayout = new SavedClipLayout
+            {
+                CanvasWidth = _settings.CanvasWidth,
+                CanvasHeight = _settings.CanvasHeight,
+                Monitors = _settings.CanvasMonitors ?? new List<CanvasMonitorLayout>()
+            };
+            BuildWatchButtons(_activeLayout);
             rightPanel.Controls.Add(_watchButtonsPanel);
 
             _hintLabel = new Label
@@ -557,14 +678,17 @@ namespace ObsClipsCompanion
             LoadClips();
         }
 
-        private void BuildWatchButtons()
+        private void BuildWatchButtons(SavedClipLayout layout)
         {
             _watchButtonsPanel.Controls.Clear();
+            var monitors = (layout != null && layout.Monitors != null) ? layout.Monitors : new List<CanvasMonitorLayout>();
+            int cw = layout != null ? layout.CanvasWidth : 0;
+            int ch = layout != null ? layout.CanvasHeight : 0;
 
-            if (_settings.CanvasMonitors.Count <= 1)
+            if (monitors.Count <= 1)
             {
-                string label = _settings.CanvasWidth > 0
-                    ? string.Format("Watch Clip  ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+                string label = cw > 0
+                    ? string.Format("Watch Clip  ({0}×{1})", cw, ch)
                     : "Watch Clip";
                 var watchBtn = MakeWatchButton(label, true);
                 watchBtn.Click += (s, e) => PlaySelected(null);
@@ -572,14 +696,14 @@ namespace ObsClipsCompanion
                 return;
             }
 
-            string allText = _settings.CanvasWidth > 0
-                ? string.Format("Watch All Monitors  ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+            string allText = cw > 0
+                ? string.Format("Watch All Monitors  ({0}×{1})", cw, ch)
                 : "Watch All Monitors";
             var allBtn = MakeWatchButton(allText, true);
             allBtn.Click += (s, e) => PlaySelected(null);
             _watchButtonsPanel.Controls.Add(allBtn);
 
-            foreach (var mon in _settings.CanvasMonitors)
+            foreach (var mon in monitors)
             {
                 var captured = mon;
                 string txt = string.Format("Watch {0}  ({1}×{2})", mon.Name, mon.Width, mon.Height);
@@ -637,6 +761,7 @@ namespace ObsClipsCompanion
 
         private void LoadClips()
         {
+            ClipLayoutStore.PruneNow();
             _listView.Items.Clear();
             try
             {
@@ -677,6 +802,8 @@ namespace ObsClipsCompanion
 
             string path = _listView.SelectedItems[0].Tag as string;
             _previewTitle.Text = Path.GetFileName(path);
+            _activeLayout = ClipLayoutStore.GetForClip(path, _settings);
+            BuildWatchButtons(_activeLayout);
 
             Task.Run(() =>
             {
@@ -711,7 +838,7 @@ namespace ObsClipsCompanion
             var player = _playerBox.SelectedItem as PlayerOption;
             if (string.IsNullOrEmpty(path) || player == null) return;
 
-            PlayerHelper.PlayClip(path, monitor, _settings.CanvasWidth, _settings.CanvasHeight, player.Id);
+            PlayerHelper.PlayClip(path, monitor, _activeLayout.CanvasWidth, _activeLayout.CanvasHeight, player.Id);
         }
 
         private void DeleteSelected()
@@ -727,6 +854,7 @@ namespace ObsClipsCompanion
             try
             {
                 File.Delete(path);
+                ClipLayoutStore.RemoveClip(path);
                 LoadClips();
             }
             catch (Exception ex)
