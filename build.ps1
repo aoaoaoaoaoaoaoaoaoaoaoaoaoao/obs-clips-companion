@@ -19,8 +19,13 @@ if (-not (Test-Path $csc)) {
     /r:System.Windows.Forms.dll `
     /r:System.Web.Extensions.dll `
     /r:Microsoft.CSharp.dll `
-    (Join-Path $dir "SetupWizard.cs") `
-    (Join-Path $dir "ClipsBrowser.cs") `
+    (Join-Path $dir "AppLog.cs") `
+    (Join-Path $dir "Models.cs") `
+    (Join-Path $dir "HardwareDetector.cs") `
+    (Join-Path $dir "ObsConfigWriter.cs") `
+    (Join-Path $dir "ClipLayoutStore.cs") `
+    (Join-Path $dir "SetupWizardForm.cs") `
+    (Join-Path $dir "ClipsBrowserForm.cs") `
     (Join-Path $dir "ClipsCompanion.cs")
 
 if ($LASTEXITCODE -ne 0) {

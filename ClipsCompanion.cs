@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -36,7 +37,6 @@ namespace ObsClipsCompanion
                 var settings = CompanionSettings.Load();
                 ObsConfigWriter.CapturePreviousProfileIfNeeded(settings);
 
-                // First-time setup if Clips profile or scene collection doesn't exist yet
                 if (!ObsConfigWriter.ClipsProfileExists())
                 {
                     using (var wizard = new SetupWizardForm(settings, true))
@@ -53,16 +53,17 @@ namespace ObsClipsCompanion
 
     public class CompanionContext : ApplicationContext
     {
-        private const string ObsExePath = @"C:\Program Files\obs-studio\bin\64bit\obs64.exe";
-        private const string ObsWorkDir = @"C:\Program Files\obs-studio\bin\64bit";
         private const string ObsProfile = "Clips";
         private const string ObsCollection = "Clips";
         private static readonly string LastClipStateFile = Path.Combine(CompanionSettings.DataDir, "last_clip.txt");
+        private static readonly string[] VideoExtensions = new[] { ".mp4", ".mkv", ".mov" };
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+        [DllImport("user32.dll")]
+        private static extern bool DestroyIcon(IntPtr hIcon);
 
         private const int HOTKEY_ID = 0x5142;
         private const uint MOD_ALT = 0x0001;
@@ -92,17 +93,20 @@ namespace ObsClipsCompanion
         private volatile bool _connected = false;
         private volatile bool _buffering = false;
         private volatile bool _exiting = false;
+        private bool _dialogOpen = false;
         private string _lastClipPath = null;
+        private string _lastWsError = null;
         private int _reqCounter = 1;
 
         public CompanionContext(CompanionSettings settings)
         {
             _settings = settings ?? CompanionSettings.Load();
+            AppLog.Info("Companion started.");
 
-            _iconBufferingGreen = CreateStatusIcon(Color.FromArgb(46, 204, 113)); // Green
-            _iconBufferingRed = CreateStatusIcon(Color.FromArgb(235, 87, 87));    // Red
-            _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15));     // Amber
-            _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));       // Gray
+            _iconBufferingGreen = CreateStatusIcon(Color.FromArgb(46, 204, 113));
+            _iconBufferingRed = CreateStatusIcon(Color.FromArgb(235, 87, 87));
+            _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15));
+            _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));
 
             _statusItem = new ToolStripMenuItem("Status: Starting...") { Enabled = false };
             _saveItem = new ToolStripMenuItem("Save Replay (Ctrl+Alt+S)", null, (s, e) => SaveReplayAsync());
@@ -148,6 +152,7 @@ namespace ObsClipsCompanion
             LoadLastClip();
             if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S))
             {
+                AppLog.Warn("Could not register global hotkey Ctrl+Alt+S.");
                 ShowBalloon("Hotkey Warning", "Could not register Ctrl+Alt+S (already in use). You can still double-click the tray icon to save.", ToolTipIcon.Warning);
             }
 
@@ -162,28 +167,35 @@ namespace ObsClipsCompanion
 
         private void EnsureObsRunning()
         {
-            var existing = Process.GetProcessesByName("obs64");
-            if (existing.Length > 0) return;
+            if (Process.GetProcessesByName("obs64").Length > 0) return;
 
-            if (!File.Exists(ObsExePath))
+            string obsExe = HardwareDetector.FindObsExePath(_settings.ObsExePath);
+            if (obsExe == null)
             {
-                ShowBalloon("OBS Not Found", "Could not find obs64.exe at " + ObsExePath, ToolTipIcon.Error);
+                AppLog.Error("Could not locate obs64.exe.");
+                ShowBalloon("OBS Not Found", "Could not find obs64.exe. Make sure OBS Studio is installed.", ToolTipIcon.Error);
+                UpdateUi("OBS not found", false, false);
                 return;
             }
 
             var psi = new ProcessStartInfo
             {
-                FileName = ObsExePath,
-                WorkingDirectory = ObsWorkDir,
+                FileName = obsExe,
+                WorkingDirectory = Path.GetDirectoryName(obsExe),
                 Arguments = string.Format(
                     "--profile \"{0}\" --collection \"{1}\" --startreplaybuffer --minimize-to-tray --disable-shutdown-check",
                     ObsProfile, ObsCollection),
                 UseShellExecute = false
             };
 
-            try { Process.Start(psi); }
+            try
+            {
+                Process.Start(psi);
+                AppLog.Info("Launched OBS: " + obsExe);
+            }
             catch (Exception ex)
             {
+                AppLog.Error("Failed to start OBS at " + obsExe, ex);
                 ShowBalloon("Launch Failed", "Could not start OBS: " + ex.Message, ToolTipIcon.Error);
             }
         }
@@ -193,7 +205,7 @@ namespace ObsClipsCompanion
             if (_connected && _buffering)
             {
                 try { SendRequest("StopReplayBuffer", null, CancellationToken.None).Wait(1000); }
-                catch { }
+                catch (Exception ex) { AppLog.Warn("StopReplayBuffer before exit failed: " + ex.Message); }
             }
 
             try
@@ -206,9 +218,11 @@ namespace ObsClipsCompanion
                 var tk = Process.Start(psi);
                 if (tk != null) tk.WaitForExit(3500);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AppLog.Error("taskkill /IM obs64.exe failed", ex);
+            }
 
-            // Give OBS a moment to release its single-instance lock & flush config
             for (int i = 0; i < 15; i++)
             {
                 if (Process.GetProcessesByName("obs64").Length == 0) break;
@@ -218,9 +232,18 @@ namespace ObsClipsCompanion
 
         private void OpenSettings()
         {
-            using (var dlg = new SetupWizardForm(_settings, false))
+            if (_dialogOpen) return;
+            _dialogOpen = true;
+            try
             {
-                if (dlg.ShowDialog() != DialogResult.OK) return;
+                using (var dlg = new SetupWizardForm(_settings, false))
+                {
+                    if (dlg.ShowDialog() != DialogResult.OK) return;
+                }
+            }
+            finally
+            {
+                _dialogOpen = false;
             }
 
             UpdateUi("Applying new settings...", false, false);
@@ -239,7 +262,8 @@ namespace ObsClipsCompanion
             _exiting = true;
             StopObsGracefully();
 
-            if (File.Exists(ObsExePath))
+            string obsExe = HardwareDetector.FindObsExePath(_settings.ObsExePath);
+            if (obsExe != null)
             {
                 string args = string.Format("--profile \"{0}\"", _settings.PreviousProfile);
                 if (!string.IsNullOrEmpty(_settings.PreviousCollection))
@@ -247,47 +271,70 @@ namespace ObsClipsCompanion
 
                 var psi = new ProcessStartInfo
                 {
-                    FileName = ObsExePath,
-                    WorkingDirectory = ObsWorkDir,
+                    FileName = obsExe,
+                    WorkingDirectory = Path.GetDirectoryName(obsExe),
                     Arguments = args,
                     UseShellExecute = false
                 };
-                try { Process.Start(psi); } catch { }
+                try
+                {
+                    Process.Start(psi);
+                    AppLog.Info("Switched back to OBS profile: " + _settings.PreviousProfile);
+                }
+                catch (Exception ex) { AppLog.Error("Failed launching previous OBS profile", ex); }
             }
 
             CleanupAndExit();
         }
 
-        private void LoadWsConfig(out int port, out string password)
+        private bool LoadWsConfig(out int port, out string password, out bool enabled)
         {
             port = 4455;
             password = "";
-            string cfgPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                @"obs-studio\plugin_config\obs-websocket\config.json");
+            enabled = true;
+            string cfgPath = Path.Combine(ObsConfigWriter.ObsAppData, @"plugin_config\obs-websocket\config.json");
 
-            if (!File.Exists(cfgPath)) return;
+            if (!File.Exists(cfgPath)) return false;
 
             try
             {
                 var dict = _json.Deserialize<Dictionary<string, object>>(File.ReadAllText(cfgPath));
+                if (dict == null) return false;
+                if (dict.ContainsKey("server_enabled"))
+                    enabled = Convert.ToBoolean(dict["server_enabled"]);
                 if (dict.ContainsKey("server_port"))
                     port = Convert.ToInt32(dict["server_port"]);
                 if (dict.ContainsKey("server_password") && dict["server_password"] != null)
                     password = dict["server_password"].ToString();
+                return true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed reading obs-websocket config.json", ex);
+                return false;
+            }
         }
 
         private async Task ConnectionLoop(CancellationToken ct)
         {
+            int failCount = 0;
             while (!ct.IsCancellationRequested && !_exiting)
             {
                 int port;
                 string password;
-                LoadWsConfig(out port, out password);
+                bool wsEnabled;
+                LoadWsConfig(out port, out password, out wsEnabled);
 
-                UpdateUi("Connecting to OBS...", false, false);
+                if (!wsEnabled)
+                {
+                    UpdateUi("obs-websocket disabled (check OBS Tools)", false, false);
+                    if (failCount++ == 0) AppLog.Warn("obs-websocket server_enabled is false in config.json.");
+                    try { await Task.Delay(4000, ct); } catch (OperationCanceledException) { break; }
+                    continue;
+                }
+
+                if (failCount == 0)
+                    UpdateUi("Connecting to OBS...", false, false);
 
                 try
                 {
@@ -296,6 +343,8 @@ namespace ObsClipsCompanion
                         _ws = ws;
                         var uri = new Uri("ws://127.0.0.1:" + port);
                         await ws.ConnectAsync(uri, ct);
+                        failCount = 0;
+                        _lastWsError = null;
 
                         var buffer = new byte[65536];
                         var sb = new StringBuilder();
@@ -308,7 +357,12 @@ namespace ObsClipsCompanion
                             {
                                 result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
                                 if (result.MessageType == WebSocketMessageType.Close)
+                                {
+                                    string desc = result.CloseStatusDescription ?? result.CloseStatus.ToString();
+                                    _lastWsError = "WS closed: " + desc;
+                                    AppLog.Warn("WebSocket closed by OBS: " + desc);
                                     goto Reconnect;
+                                }
                                 sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
                             } while (!result.EndOfMessage);
 
@@ -320,13 +374,23 @@ namespace ObsClipsCompanion
                 {
                     break;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    failCount++;
+                    _lastWsError = ex.Message;
+                    if (failCount == 1 || failCount % 12 == 0)
+                        AppLog.Warn(string.Format("WebSocket connect attempt #{0} failed (port {1}): {2}", failCount, port, ex.Message));
+                }
 
             Reconnect:
                 _connected = false;
                 _buffering = false;
                 _ws = null;
-                UpdateUi("Waiting for OBS...", false, false);
+
+                string status = failCount >= 3 && !string.IsNullOrEmpty(_lastWsError)
+                    ? "Waiting for OBS (see companion.log)"
+                    : "Waiting for OBS...";
+                UpdateUi(status, false, false);
 
                 try { await Task.Delay(2500, ct); }
                 catch (OperationCanceledException) { break; }
@@ -342,13 +406,17 @@ namespace ObsClipsCompanion
         {
             Dictionary<string, object> msg;
             try { msg = _json.Deserialize<Dictionary<string, object>>(raw); }
-            catch { return; }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Ignoring invalid WebSocket JSON: " + ex.Message);
+                return;
+            }
 
             if (msg == null || !msg.ContainsKey("op")) return;
             int op = Convert.ToInt32(msg["op"]);
             var d = msg.ContainsKey("d") ? msg["d"] as Dictionary<string, object> : null;
 
-            if (op == 0 && d != null) // Hello
+            if (op == 0 && d != null)
             {
                 var identify = new Dictionary<string, object>
                 {
@@ -370,12 +438,13 @@ namespace ObsClipsCompanion
 
                 await SendRaw(new Dictionary<string, object> { { "op", 1 }, { "d", identify } }, ct);
             }
-            else if (op == 2) // Identified
+            else if (op == 2)
             {
                 _connected = true;
+                AppLog.Info("Connected and authenticated to obs-websocket.");
                 await SendRequest("GetReplayBufferStatus", null, ct);
             }
-            else if (op == 7 && d != null) // RequestResponse
+            else if (op == 7 && d != null)
             {
                 string reqType = d.ContainsKey("requestType") ? d["requestType"].ToString() : "";
                 if (reqType == "GetReplayBufferStatus" && d.ContainsKey("responseData"))
@@ -388,7 +457,7 @@ namespace ObsClipsCompanion
                     }
                 }
             }
-            else if (op == 5 && d != null) // Event
+            else if (op == 5 && d != null)
             {
                 string eventType = d.ContainsKey("eventType") ? d["eventType"].ToString() : "";
                 var ed = d.ContainsKey("eventData") ? d["eventData"] as Dictionary<string, object> : null;
@@ -445,13 +514,15 @@ namespace ObsClipsCompanion
                 ShowBalloon("Replay Buffer Off", "Start the replay buffer first from the tray menu.", ToolTipIcon.Warning);
                 return;
             }
-            try { await SendRequest("SaveReplayBuffer", null, _cts.Token); } catch { }
+            try { await SendRequest("SaveReplayBuffer", null, _cts.Token); }
+            catch (Exception ex) { AppLog.Error("SaveReplayBuffer failed", ex); }
         }
 
         private async void ToggleReplayBufferAsync()
         {
             if (!_connected) return;
-            try { await SendRequest(_buffering ? "StopReplayBuffer" : "StartReplayBuffer", null, _cts.Token); } catch { }
+            try { await SendRequest(_buffering ? "StopReplayBuffer" : "StartReplayBuffer", null, _cts.Token); }
+            catch (Exception ex) { AppLog.Error("ToggleReplayBuffer failed", ex); }
         }
 
         private void OpenClipsFolder()
@@ -461,7 +532,7 @@ namespace ObsClipsCompanion
                 Directory.CreateDirectory(_settings.ClipsFolder);
                 Process.Start("explorer.exe", "\"" + _settings.ClipsFolder + "\"");
             }
-            catch { }
+            catch (Exception ex) { AppLog.Error("Failed opening clips folder", ex); }
         }
 
         private void LoadLastClip()
@@ -476,7 +547,7 @@ namespace ObsClipsCompanion
                         candidate = saved;
                 }
             }
-            catch { }
+            catch (Exception ex) { AppLog.Warn("Failed reading last_clip.txt: " + ex.Message); }
 
             if (candidate == null)
             {
@@ -485,16 +556,14 @@ namespace ObsClipsCompanion
                     if (Directory.Exists(_settings.ClipsFolder))
                     {
                         var dir = new DirectoryInfo(_settings.ClipsFolder);
-                        FileInfo newest = null;
-                        foreach (var f in dir.GetFiles("*.mp4"))
-                        {
-                            if (newest == null || f.LastWriteTimeUtc > newest.LastWriteTimeUtc)
-                                newest = f;
-                        }
+                        var newest = dir.GetFiles()
+                            .Where(f => VideoExtensions.Contains(f.Extension, StringComparer.OrdinalIgnoreCase))
+                            .OrderByDescending(f => f.LastWriteTimeUtc)
+                            .FirstOrDefault();
                         if (newest != null) candidate = newest.FullName;
                     }
                 }
-                catch { }
+                catch (Exception ex) { AppLog.Warn("Failed scanning clips folder for latest video: " + ex.Message); }
             }
 
             if (candidate != null)
@@ -514,7 +583,7 @@ namespace ObsClipsCompanion
                 Directory.CreateDirectory(CompanionSettings.DataDir);
                 File.WriteAllText(LastClipStateFile, path);
             }
-            catch { }
+            catch (Exception ex) { AppLog.Warn("Failed saving last_clip.txt: " + ex.Message); }
             RunOnUi(() =>
             {
                 _openLastItem.Enabled = true;
@@ -524,9 +593,18 @@ namespace ObsClipsCompanion
 
         private void OpenClipsBrowser()
         {
-            using (var browser = new ClipsBrowserForm(_settings))
+            if (_dialogOpen) return;
+            _dialogOpen = true;
+            try
             {
-                browser.ShowDialog();
+                using (var browser = new ClipsBrowserForm(_settings))
+                {
+                    browser.ShowDialog();
+                }
+            }
+            finally
+            {
+                _dialogOpen = false;
             }
         }
 
@@ -536,7 +614,6 @@ namespace ObsClipsCompanion
             if (string.IsNullOrEmpty(_lastClipPath) || !File.Exists(_lastClipPath)) return;
 
             var layout = ClipLayoutStore.GetForClip(_lastClipPath, _settings);
-            // Single-monitor clip: clicking "Open Last Clip" directly is enough, no submenu needed
             if (layout.Monitors.Count <= 1) return;
 
             string bestPlayer = PlayerHelper.FindMpvPath() != null ? "mpv"
@@ -563,7 +640,7 @@ namespace ObsClipsCompanion
             if (!string.IsNullOrEmpty(_lastClipPath) && File.Exists(_lastClipPath))
             {
                 try { Process.Start(new ProcessStartInfo(_lastClipPath) { UseShellExecute = true }); }
-                catch { }
+                catch (Exception ex) { AppLog.Error("Failed opening last clip", ex); }
             }
         }
 
@@ -580,6 +657,10 @@ namespace ObsClipsCompanion
             _cts.Cancel();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
+            _iconBufferingGreen.Dispose();
+            _iconBufferingRed.Dispose();
+            _iconConnecting.Dispose();
+            _iconStopped.Dispose();
             _hotkeyWindow.Dispose();
             Application.Exit();
         }
@@ -639,7 +720,17 @@ namespace ObsClipsCompanion
                     g.FillEllipse(bg, 2, 2, 28, 28);
                 using (var fg = new SolidBrush(color))
                     g.FillEllipse(fg, 7, 7, 18, 18);
-                return Icon.FromHandle(bmp.GetHicon());
+
+                IntPtr hIcon = bmp.GetHicon();
+                try
+                {
+                    using (var temp = Icon.FromHandle(hIcon))
+                        return (Icon)temp.Clone();
+                }
+                finally
+                {
+                    DestroyIcon(hIcon);
+                }
             }
         }
 

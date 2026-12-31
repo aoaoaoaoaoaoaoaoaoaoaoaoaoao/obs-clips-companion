@@ -1,0 +1,456 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace ObsClipsCompanion
+{
+    public static class ObsConfigWriter
+    {
+        public static string ObsAppData
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio"); }
+        }
+
+        public static bool ClipsProfileExists()
+        {
+            return File.Exists(Path.Combine(ObsAppData, @"basic\profiles\Clips\basic.ini")) &&
+                   File.Exists(Path.Combine(ObsAppData, @"basic\scenes\Clips.json"));
+        }
+
+        public static void SyncFromObsIfMissing(CompanionSettings settings)
+        {
+            if (!ClipsProfileExists()) return;
+            if (settings.SelectedMonitorIds != null && settings.SelectedMonitorIds.Count > 0) return;
+
+            try
+            {
+                string basicIni = Path.Combine(ObsAppData, @"basic\profiles\Clips\basic.ini");
+                if (File.Exists(basicIni))
+                {
+                    string section = "";
+                    foreach (var rawLine in File.ReadAllLines(basicIni))
+                    {
+                        string line = rawLine.Trim();
+                        if (line.StartsWith("[") && line.EndsWith("]"))
+                        {
+                            section = line;
+                            continue;
+                        }
+
+                        int parsed;
+                        if (section == "[Video]")
+                        {
+                            if (line.StartsWith("BaseCX=") && int.TryParse(line.Substring(7).Trim(), out parsed))
+                                settings.CanvasWidth = parsed;
+                            else if (line.StartsWith("BaseCY=") && int.TryParse(line.Substring(7).Trim(), out parsed))
+                                settings.CanvasHeight = parsed;
+                            else if (line.StartsWith("FPSCommon=") && int.TryParse(line.Substring(10).Trim(), out parsed) && (parsed == 30 || parsed == 60))
+                                settings.Fps = parsed;
+                        }
+                        else if (section == "[AdvOut]")
+                        {
+                            if (line.StartsWith("RecRBTime=") && int.TryParse(line.Substring(10).Trim(), out parsed) && parsed >= 60)
+                                settings.BufferMinutes = Math.Max(1, Math.Min(30, (int)Math.Round(parsed / 60.0)));
+                            else if (line.StartsWith("RecFilePath="))
+                            {
+                                string fp = line.Substring(12).Trim().Replace("\\\\", "\\");
+                                if (!string.IsNullOrEmpty(fp)) settings.ClipsFolder = fp;
+                            }
+                            else if (line.StartsWith("RecEncoder="))
+                            {
+                                string enc = line.Substring(11).Trim();
+                                if (!string.IsNullOrEmpty(enc) && enc != "none") settings.Codec = enc;
+                            }
+                            else if (line.StartsWith("RecFormat2="))
+                            {
+                                string fmt = line.Substring(11).Trim();
+                                if (fmt == "hybrid_mp4" || fmt == "mkv" || fmt == "mp4" || fmt == "mov")
+                                    settings.RecordingFormat = fmt;
+                            }
+                        }
+                    }
+                }
+
+                string recEncFile = Path.Combine(ObsAppData, @"basic\profiles\Clips\recordEncoder.json");
+                if (File.Exists(recEncFile))
+                {
+                    var js = new JavaScriptSerializer();
+                    var enc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(recEncFile));
+                    if (enc != null)
+                    {
+                        int q = -1;
+                        if (enc.ContainsKey("cqp")) int.TryParse(enc["cqp"].ToString(), out q);
+                        else if (enc.ContainsKey("crf")) int.TryParse(enc["crf"].ToString(), out q);
+                        if (q >= 25) settings.QualityPreset = "Light";
+                        else if (q > 0 && q <= 20) settings.QualityPreset = "High";
+                        else if (q > 0) settings.QualityPreset = "Balanced";
+                    }
+                }
+
+                PlayerHelper.EnsureCanvasLayoutLoaded(settings);
+                if (settings.CanvasMonitors != null && settings.CanvasMonitors.Count > 0)
+                    settings.SelectedMonitorIds = settings.CanvasMonitors.Select(m => m.HardwareId).ToList();
+
+                settings.Save();
+                AppLog.Info("Recovered companion settings from existing OBS Clips profile.");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed syncing settings from OBS Clips profile", ex);
+            }
+        }
+
+        public static void CapturePreviousProfileIfNeeded(CompanionSettings settings)
+        {
+            string globalIni = Path.Combine(ObsAppData, "global.ini");
+            if (!File.Exists(globalIni)) return;
+            try
+            {
+                string prof = "", col = "";
+                foreach (var line in File.ReadAllLines(globalIni))
+                {
+                    if (line.StartsWith("Profile=") && !line.StartsWith("ProfileDir="))
+                        prof = line.Substring("Profile=".Length).Trim();
+                    else if (line.StartsWith("SceneCollection=") && !line.StartsWith("SceneCollectionFile="))
+                        col = line.Substring("SceneCollection=".Length).Trim();
+                }
+                if (!string.IsNullOrEmpty(prof) && !prof.Equals("Clips", StringComparison.OrdinalIgnoreCase))
+                {
+                    settings.PreviousProfile = prof;
+                    settings.PreviousCollection = col;
+                    settings.Save();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed reading OBS global.ini for previous profile", ex);
+            }
+        }
+
+        public static void ApplySettings(CompanionSettings settings, GpuInfo gpu, PackedCanvas canvas, out int ramCapMb)
+        {
+            string profileDir = Path.Combine(ObsAppData, @"basic\profiles\Clips");
+            string scenesDir = Path.Combine(ObsAppData, @"basic\scenes");
+            Directory.CreateDirectory(profileDir);
+            Directory.CreateDirectory(scenesDir);
+            Directory.CreateDirectory(settings.ClipsFolder);
+
+            int bufferSec = settings.BufferMinutes * 60;
+            double estMbps = EstimateMaxMbps(canvas.Width, canvas.Height, settings.Fps, settings.QualityPreset, settings.Codec);
+            ramCapMb = Math.Max(512, Math.Min(8192, (int)Math.Ceiling((estMbps * bufferSec) / 8.0 * 1.25)));
+            if (settings.BufferMinutes >= 5 && ramCapMb < 1536) ramCapMb = 1536;
+
+            int audioKbps = settings.QualityPreset == "Light" ? 128 : 192;
+            string escapedFolder = settings.ClipsFolder.Replace("\\", "\\\\");
+
+            string basicIni = string.Format(
+@"[General]
+Name=Clips
+
+[Video]
+BaseCX={0}
+BaseCY={1}
+OutputCX={0}
+OutputCY={1}
+FPSType=0
+FPSInt={2}
+ScaleType=lanczos
+FPSCommon={2}
+FPSNum={2}
+FPSDen=1
+ColorFormat=NV12
+ColorSpace=709
+ColorRange=Partial
+SdrWhiteLevel=300
+HdrNominalPeakLevel=1000
+
+[Output]
+Mode=Advanced
+FilenameFormatting=%CCYY-%MM-%DD %hh-%mm-%ss
+DelayEnable=false
+DelaySec=20
+DelayPreserve=true
+Reconnect=false
+RetryDelay=2
+MaxRetries=0
+BindIP=default
+NewSocketLoopEnable=false
+LowLatencyEnable=false
+IPFamily=IPv4+IPv6
+
+[AdvOut]
+TrackIndex=1
+RecType=Standard
+RecSplitFileType=Time
+RecTracks=1
+FLVTrack=1
+FFOutputToFile=true
+FFFormat=
+FFFormatMimeType=
+FFVEncoderId=0
+FFVEncoder=
+FFAEncoderId=0
+FFAEncoder=
+FFAudioMixes=1
+VodTrackIndex=2
+RescaleRes={0}x{1}
+RecRescaleRes={0}x{1}
+FFRescaleRes={0}x{1}
+Encoder={3}
+Track1Bitrate={4}
+Track2Bitrate=192
+Track3Bitrate=192
+Track4Bitrate=192
+Track5Bitrate=192
+Track6Bitrate=192
+ApplyServiceSettings=true
+UseRescale=false
+RecFilePath={5}
+RecFormat2={8}
+RecUseRescale=false
+RecEncoder={3}
+FFFilePath={5}
+FFExtension=mp4
+FFVBitrate=2500
+FFVGOPSize=250
+FFUseRescale=false
+FFIgnoreCompat=false
+FFABitrate=160
+RecSplitFileTime=15
+RecSplitFileSize=2048
+RecRB=true
+RecRBTime={6}
+RecRBSize={7}
+RecRBPrefix=Clip
+AudioEncoder=ffmpeg_aac
+RecAudioEncoder=ffmpeg_aac
+StreamMultiTrackAudioMixes=1
+
+[SimpleOutput]
+FilePath={5}
+RecFormat2={8}
+RecEncoder=nvenc
+RecRB=true
+RecRBTime={6}
+RecRBSize={7}
+RecRBPrefix=Clip
+",
+                canvas.Width, canvas.Height, settings.Fps, settings.Codec, audioKbps, escapedFolder, bufferSec, ramCapMb, settings.RecordingFormat);
+
+            File.WriteAllText(Path.Combine(profileDir, "basic.ini"), basicIni, new UTF8Encoding(false));
+
+            string recEncJson = BuildEncoderJson(settings.Codec, settings.QualityPreset, gpu);
+            File.WriteAllText(Path.Combine(profileDir, "recordEncoder.json"), recEncJson, new UTF8Encoding(false));
+
+            File.WriteAllText(Path.Combine(profileDir, "service.json"), "{\"type\":\"rtmp_custom\",\"settings\":{\"server\":\"\",\"key\":\"\"}}", new UTF8Encoding(false));
+
+            string existingMicId = "default";
+            string existingSceneFile = Path.Combine(scenesDir, "Clips.json");
+            var js = new JavaScriptSerializer();
+            try
+            {
+                if (File.Exists(existingSceneFile))
+                {
+                    var old = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(existingSceneFile));
+                    if (old != null && old.ContainsKey("AuxAudioDevice1"))
+                    {
+                        var aux = old["AuxAudioDevice1"] as Dictionary<string, object>;
+                        if (aux != null && aux.ContainsKey("settings"))
+                        {
+                            var st = aux["settings"] as Dictionary<string, object>;
+                            if (st != null && st.ContainsKey("device_id") && st["device_id"] != null)
+                                existingMicId = st["device_id"].ToString();
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { AppLog.Warn("Could not reuse existing mic device_id: " + ex.Message); }
+
+            var sources = new List<Dictionary<string, object>>();
+            var items = new List<Dictionary<string, object>>();
+            int itemId = 1;
+
+            foreach (var pm in canvas.Items)
+            {
+                string srcName = string.Format("{0} ({1}x{2})", pm.Monitor.DeviceName.Replace(@"\\.\", ""), pm.Monitor.Width, pm.Monitor.Height);
+                string srcUuid = Guid.NewGuid().ToString();
+                sources.Add(new Dictionary<string, object>
+                {
+                    { "prev_ver", 537001986 },
+                    { "name", srcName },
+                    { "uuid", srcUuid },
+                    { "id", "monitor_capture" },
+                    { "versioned_id", "monitor_capture" },
+                    { "settings", new Dictionary<string, object>
+                        {
+                            { "method", 1 },
+                            { "monitor_id", pm.Monitor.HardwareId },
+                            { "capture_cursor", true }
+                        }
+                    },
+                    { "mixers", 0 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                    { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                    { "private_settings", new Dictionary<string, object>() }
+                });
+
+                items.Add(new Dictionary<string, object>
+                {
+                    { "name", srcName },
+                    { "source_uuid", srcUuid },
+                    { "visible", true },
+                    { "locked", true },
+                    { "rot", 0.0 },
+                    { "scale_ref", new Dictionary<string, object> { { "x", (double)canvas.Width }, { "y", (double)canvas.Height } } },
+                    { "align", 5 },
+                    { "bounds_type", 0 },
+                    { "bounds_align", 0 },
+                    { "bounds_crop", false },
+                    { "crop_left", 0 }, { "crop_top", 0 }, { "crop_right", 0 }, { "crop_bottom", 0 },
+                    { "id", itemId++ },
+                    { "group_item_backup", false },
+                    { "pos", new Dictionary<string, object> { { "x", (double)pm.X }, { "y", (double)pm.Y } } },
+                    { "scale", new Dictionary<string, object> { { "x", 1.0 }, { "y", 1.0 } } },
+                    { "bounds", new Dictionary<string, object> { { "x", 0.0 }, { "y", 0.0 } } },
+                    { "scale_filter", "disable" },
+                    { "blend_method", "default" },
+                    { "blend_type", "normal" },
+                    { "show_transition", new Dictionary<string, object> { { "duration", 0 } } },
+                    { "hide_transition", new Dictionary<string, object> { { "duration", 0 } } },
+                    { "private_settings", new Dictionary<string, object>() }
+                });
+            }
+
+            string sceneName = "Clips Canvas";
+            sources.Add(new Dictionary<string, object>
+            {
+                { "prev_ver", 537001986 },
+                { "name", sceneName },
+                { "uuid", Guid.NewGuid().ToString() },
+                { "id", "scene" },
+                { "versioned_id", "scene" },
+                { "settings", new Dictionary<string, object>
+                    {
+                        { "id_counter", itemId - 1 },
+                        { "custom_size", false },
+                        { "items", items }
+                    }
+                },
+                { "mixers", 0 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                { "private_settings", new Dictionary<string, object>() }
+            });
+
+            var sceneDoc = new Dictionary<string, object>
+            {
+                { "name", "Clips" },
+                { "current_scene", sceneName },
+                { "current_program_scene", sceneName },
+                { "scene_order", new[] { new Dictionary<string, object> { { "name", sceneName } } } },
+                { "current_transition", "Cut" },
+                { "transition_duration", 300 },
+                { "transitions", new object[0] },
+                { "quick_transitions", new object[0] },
+                { "saved_projectors", new object[0] },
+                { "scaling_enabled", false },
+                { "scaling_level", 0 },
+                { "scaling_off_x", 0.0 },
+                { "scaling_off_y", 0.0 },
+                { "DesktopAudioDevice1", new Dictionary<string, object>
+                    {
+                        { "prev_ver", 537001986 }, { "name", "Desktop Audio" }, { "uuid", Guid.NewGuid().ToString() },
+                        { "id", "wasapi_output_capture" }, { "versioned_id", "wasapi_output_capture" },
+                        { "settings", new Dictionary<string, object> { { "device_id", "default" } } },
+                        { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                        { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                        { "private_settings", new Dictionary<string, object>() }
+                    }
+                },
+                { "AuxAudioDevice1", new Dictionary<string, object>
+                    {
+                        { "prev_ver", 537001986 }, { "name", "Mic/Aux" }, { "uuid", Guid.NewGuid().ToString() },
+                        { "id", "wasapi_input_capture" }, { "versioned_id", "wasapi_input_capture" },
+                        { "settings", new Dictionary<string, object> { { "device_id", existingMicId } } },
+                        { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                        { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                        { "private_settings", new Dictionary<string, object>() }
+                    }
+                },
+                { "sources", sources }
+            };
+
+            File.WriteAllText(existingSceneFile, js.Serialize(sceneDoc), new UTF8Encoding(false));
+
+            string wsCfg = Path.Combine(ObsAppData, @"plugin_config\obs-websocket\config.json");
+            if (File.Exists(wsCfg))
+            {
+                try
+                {
+                    var ws = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(wsCfg));
+                    if (ws != null)
+                    {
+                        ws["server_enabled"] = true;
+                        File.WriteAllText(wsCfg, js.Serialize(ws), new UTF8Encoding(false));
+                    }
+                }
+                catch (Exception ex) { AppLog.Error("Failed enabling obs-websocket in config.json", ex); }
+            }
+
+            settings.Save();
+            AppLog.Info(string.Format("Applied settings: {0}x{1} @ {2}fps, {3}, {4}, {5} min buffer, cap {6} MB",
+                canvas.Width, canvas.Height, settings.Fps, settings.Codec, settings.QualityPreset, settings.BufferMinutes, ramCapMb));
+        }
+
+        private static string BuildEncoderJson(string codec, string preset, GpuInfo gpu)
+        {
+            int cqp = preset == "Light" ? 26 : (preset == "High" ? 19 : 23);
+            int keyint = preset == "Light" ? 3 : 2;
+            int bf = gpu.SupportsHevcBFrames ? 2 : 0;
+
+            if (codec.StartsWith("obs_nvenc_"))
+            {
+                string nvPreset = preset == "Light" ? "p2" : (preset == "High" ? "p5" : "p3");
+                string multipass = preset == "High" ? "qres" : "disabled";
+                return string.Format(
+                    "{{\"rate_control\":\"CQP\",\"cqp\":{0},\"keyint_sec\":{1},\"preset\":\"{2}\",\"multipass\":\"{3}\",\"tune\":\"hq\",\"lookahead\":false,\"bf\":{4}}}",
+                    cqp, keyint, nvPreset, multipass, bf);
+            }
+            if (codec.StartsWith("amd_amf_"))
+            {
+                string quality = preset == "Light" ? "speed" : (preset == "High" ? "quality" : "balanced");
+                return string.Format(
+                    "{{\"rate_control\":\"CQP\",\"cqp\":{0},\"keyint_sec\":{1},\"preset\":\"{2}\",\"bf\":{3}}}",
+                    cqp, keyint, quality, bf);
+            }
+            if (codec.StartsWith("obs_qsv11_"))
+            {
+                string targetUsage = preset == "Light" ? "TU7" : (preset == "High" ? "TU2" : "TU4");
+                return string.Format(
+                    "{{\"rate_control\":\"ICQ\",\"icq_quality\":{0},\"keyint_sec\":{1},\"target_usage\":\"{2}\",\"bframes\":{3}}}",
+                    cqp, keyint, targetUsage, bf);
+            }
+            return string.Format(
+                "{{\"rate_control\":\"CRF\",\"crf\":{0},\"keyint_sec\":{1},\"preset\":\"veryfast\"}}",
+                cqp, keyint);
+        }
+
+        public static double EstimateTypicalMbps(int width, int height, int fps, string preset, string codec)
+        {
+            double mp = (width * (double)height) / 1000000.0;
+            double baseRate = mp * 0.52;
+            if (fps == 30) baseRate *= 0.62;
+            if (preset == "Light") baseRate *= 0.72;
+            else if (preset == "High") baseRate *= 1.65;
+            if (codec.Contains("av1")) baseRate *= 0.78;
+            else if (codec.Contains("h264") || codec == "obs_qsv11_v2") baseRate *= 1.45;
+            return Math.Max(2.0, baseRate);
+        }
+
+        public static double EstimateMaxMbps(int width, int height, int fps, string preset, string codec)
+        {
+            return EstimateTypicalMbps(width, height, fps, preset, codec) * 2.6;
+        }
+    }
+}
