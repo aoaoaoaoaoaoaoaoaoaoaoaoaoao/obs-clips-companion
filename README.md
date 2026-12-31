@@ -20,6 +20,8 @@ Grab **`OBS-Clips-Companion-Setup.exe`** (installer) or **`OBS-Clips-Companion.e
 
 The installer places the app in `%LOCALAPPDATA%\Programs\OBS Clips Companion`, adds a Start Menu shortcut (plus optional Desktop and Startup shortcuts), and registers a standard Windows uninstaller.
 
+To update, just run the latest installer again — your settings and clips are preserved.
+
 ## Build from Source
 ```powershell
 .\build.ps1

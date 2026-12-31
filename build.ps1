@@ -11,7 +11,7 @@ if (-not (Test-Path $csc)) {
 }
 
 # 1. Build standalone tray companion
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$icoPath" "/out:$exe" `
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$icoPath" "/out:$exe" `
     /r:System.dll `
     /r:System.Core.dll `
     /r:System.Drawing.dll `
@@ -28,7 +28,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 2. Build self-contained per-user Windows installer (embeds ClipsCompanion.exe + app.ico)
-& $csc /nologo /target:winexe /optimize+ "/win32icon:$icoPath" "/out:$setupExe" `
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 "/win32icon:$icoPath" "/out:$setupExe" `
     /r:System.dll `
     /r:System.Core.dll `
     /r:System.Drawing.dll `

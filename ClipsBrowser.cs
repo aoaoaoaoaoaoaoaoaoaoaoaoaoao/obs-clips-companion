@@ -2,14 +2,127 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace ObsClipsCompanion
 {
+    public static class ThumbnailHelper
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SIZE
+        {
+            public int cx;
+            public int cy;
+            public SIZE(int w, int h) { cx = w; cy = h; }
+        }
+
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+        private interface IShellItemImageFactory
+        {
+            [PreserveSig]
+            int GetImage(SIZE size, int flags, out IntPtr phbm);
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+        private static extern int SHCreateItemFromParsingName(
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        private const int SIIGBF_RESIZETOFIT = 0x00;
+        private const int SIIGBF_BIGGERSIZEOK = 0x01;
+        private const int SIIGBF_THUMBNAILONLY = 0x08;
+
+        public static Bitmap GetVideoThumbnail(string filePath, int width, int height)
+        {
+            IntPtr hBitmap = IntPtr.Zero;
+            try
+            {
+                IShellItemImageFactory factory;
+                Guid iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+                int hr = SHCreateItemFromParsingName(filePath, IntPtr.Zero, iid, out factory);
+                if (hr != 0 || factory == null) return CreatePlaceholder(width, height);
+
+                hr = factory.GetImage(new SIZE(width, height), SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, out hBitmap);
+                if (hr != 0 || hBitmap == IntPtr.Zero)
+                {
+                    hr = factory.GetImage(new SIZE(width, height), SIIGBF_RESIZETOFIT, out hBitmap);
+                }
+
+                Marshal.ReleaseComObject(factory);
+
+                if (hr != 0 || hBitmap == IntPtr.Zero) return CreatePlaceholder(width, height);
+
+                using (var raw = Image.FromHbitmap(hBitmap))
+                {
+                    return Letterbox(raw, width, height);
+                }
+            }
+            catch
+            {
+                return CreatePlaceholder(width, height);
+            }
+            finally
+            {
+                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+            }
+        }
+
+        public static Bitmap CreatePlaceholder(int width, int height)
+        {
+            var bmp = new Bitmap(width, height);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(30, 33, 42));
+                int cx = width / 2;
+                int cy = height / 2;
+                int r = Math.Min(width, height) / 6;
+                var pts = new[]
+                {
+                    new Point(cx - r / 2, cy - r),
+                    new Point(cx - r / 2, cy + r),
+                    new Point(cx + r, cy)
+                };
+                using (var b = new SolidBrush(Color.FromArgb(120, 255, 255, 255)))
+                    g.FillPolygon(b, pts);
+            }
+            return bmp;
+        }
+
+        private static Bitmap Letterbox(Image src, int targetW, int targetH)
+        {
+            var dst = new Bitmap(targetW, targetH);
+            using (var g = Graphics.FromImage(dst))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(20, 22, 28));
+
+                float scale = Math.Min((float)targetW / src.Width, (float)targetH / src.Height);
+                int w = (int)Math.Round(src.Width * scale);
+                int h = (int)Math.Round(src.Height * scale);
+                int x = (targetW - w) / 2;
+                int y = (targetH - h) / 2;
+                g.DrawImage(src, x, y, w, h);
+            }
+            return dst;
+        }
+    }
+
     public static class PlayerHelper
     {
         public static string FindMpvPath()
@@ -84,7 +197,6 @@ namespace ObsClipsCompanion
                 settings.CanvasWidth > 0 && settings.CanvasHeight > 0)
                 return;
 
-            // Upgrade path: read actual layout from OBS Clips.json + basic.ini
             try
             {
                 string basicIni = Path.Combine(ObsConfigWriter.ObsAppData, @"basic\profiles\Clips\basic.ini");
@@ -225,7 +337,6 @@ namespace ObsClipsCompanion
                 }
             }
 
-            // Fallback: default player
             Process.Start(new ProcessStartInfo(clipPath) { UseShellExecute = true });
         }
 
@@ -249,13 +360,18 @@ namespace ObsClipsCompanion
 
     public class ClipsBrowserForm : Form
     {
+        private const int ThumbW = 160;
+        private const int ThumbH = 90;
+
         private readonly CompanionSettings _settings;
         private readonly ListView _listView;
+        private readonly ImageList _thumbList;
         private readonly ComboBox _viewBox;
         private readonly ComboBox _playerBox;
         private readonly Label _hintLabel;
         private readonly string _mpvPath;
         private readonly string _vlcPath;
+        private int _loadGeneration = 0;
 
         private class ViewOption
         {
@@ -281,14 +397,14 @@ namespace ObsClipsCompanion
 
             Text = "OBS Clips Companion — Recorded Clips";
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(720, 480);
-            MinimumSize = new Size(600, 380);
+            Size = new Size(780, 560);
+            MinimumSize = new Size(640, 420);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
             var topPanel = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(12, 10, 12, 6) };
             topPanel.Controls.Add(new Label { Text = "View:", Location = new Point(12, 14), AutoSize = true });
-            _viewBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(56, 10), Size = new Size(260, 26) };
+            _viewBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(56, 10), Size = new Size(270, 26) };
             _viewBox.Items.Add(new ViewOption
             {
                 Label = _settings.CanvasWidth > 0
@@ -307,36 +423,45 @@ namespace ObsClipsCompanion
             _viewBox.SelectedIndex = 0;
             topPanel.Controls.Add(_viewBox);
 
-            topPanel.Controls.Add(new Label { Text = "Player:", Location = new Point(332, 14), AutoSize = true });
-            _playerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(386, 10), Size = new Size(200, 26) };
+            topPanel.Controls.Add(new Label { Text = "Player:", Location = new Point(342, 14), AutoSize = true });
+            _playerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(396, 10), Size = new Size(210, 26) };
             if (_mpvPath != null) _playerBox.Items.Add(new PlayerOption { Id = "mpv", Label = "mpv (instant crop)" });
             if (_vlcPath != null) _playerBox.Items.Add(new PlayerOption { Id = "vlc", Label = "VLC (croppadd filter)" });
             _playerBox.Items.Add(new PlayerOption { Id = "default", Label = "Default Player (full canvas)" });
             _playerBox.SelectedIndex = 0;
             topPanel.Controls.Add(_playerBox);
 
-            var refreshBtn = new Button { Text = "Refresh", Location = new Point(598, 9), Size = new Size(88, 28), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var refreshBtn = new Button { Text = "Refresh", Location = new Point(660, 9), Size = new Size(92, 28), Anchor = AnchorStyles.Top | AnchorStyles.Right };
             refreshBtn.Click += (s, e) => LoadClips();
             topPanel.Controls.Add(refreshBtn);
+
+            _thumbList = new ImageList
+            {
+                ImageSize = new Size(ThumbW, ThumbH),
+                ColorDepth = ColorDepth.Depth32Bit
+            };
+            _thumbList.Images.Add("placeholder", ThumbnailHelper.CreatePlaceholder(ThumbW, ThumbH));
 
             _listView = new ListView
             {
                 Dock = DockStyle.Fill,
-                View = View.Details,
+                View = View.Tile,
+                TileSize = new Size(360, 106),
+                LargeImageList = _thumbList,
                 FullRowSelect = true,
-                GridLines = true,
-                MultiSelect = false
+                MultiSelect = false,
+                BackColor = Color.White
             };
-            _listView.Columns.Add("Clip", 370);
-            _listView.Columns.Add("Date", 170);
-            _listView.Columns.Add("Size", 110);
+            _listView.Columns.Add("Clip");
+            _listView.Columns.Add("Date");
+            _listView.Columns.Add("Size");
             _listView.DoubleClick += (s, e) => PlaySelected();
 
             var bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 74, Padding = new Padding(12, 8, 12, 10) };
             _hintLabel = new Label
             {
                 Location = new Point(12, 6),
-                Size = new Size(676, 20),
+                Size = new Size(736, 20),
                 ForeColor = Color.FromArgb(90, 100, 115),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
             };
@@ -415,7 +540,14 @@ namespace ObsClipsCompanion
 
         private void LoadClips()
         {
+            int gen = ++_loadGeneration;
             _listView.Items.Clear();
+
+            // Clear old thumbnails except index 0 (placeholder)
+            while (_thumbList.Images.Count > 1)
+                _thumbList.Images.RemoveAt(_thumbList.Images.Count - 1);
+
+            var itemsToThumb = new List<Tuple<ListViewItem, string>>();
             try
             {
                 if (!Directory.Exists(_settings.ClipsFolder)) return;
@@ -428,16 +560,51 @@ namespace ObsClipsCompanion
 
                 foreach (var f in files)
                 {
-                    var item = new ListViewItem(f.Name);
-                    item.SubItems.Add(f.LastWriteTime.ToString("yyyy-MM-dd  HH:mm:ss"));
+                    var item = new ListViewItem(f.Name, 0);
+                    item.SubItems.Add(f.LastWriteTime.ToString("yyyy-MM-dd  HH:mm"));
                     item.SubItems.Add(string.Format("{0:0.0} MB", f.Length / (1024.0 * 1024.0)));
                     item.Tag = f.FullName;
                     _listView.Items.Add(item);
+                    itemsToThumb.Add(Tuple.Create(item, f.FullName));
                 }
 
                 if (_listView.Items.Count > 0) _listView.Items[0].Selected = true;
             }
             catch { }
+
+            if (itemsToThumb.Count == 0) return;
+
+            Task.Run(() =>
+            {
+                foreach (var pair in itemsToThumb)
+                {
+                    if (gen != _loadGeneration || IsDisposed) break;
+                    var bmp = ThumbnailHelper.GetVideoThumbnail(pair.Item2, ThumbW, ThumbH);
+                    if (gen != _loadGeneration || IsDisposed)
+                    {
+                        bmp.Dispose();
+                        break;
+                    }
+                    try
+                    {
+                        BeginInvoke((Action)(() =>
+                        {
+                            if (gen != _loadGeneration || IsDisposed)
+                            {
+                                bmp.Dispose();
+                                return;
+                            }
+                            string key = pair.Item2;
+                            _thumbList.Images.Add(key, bmp);
+                            pair.Item1.ImageKey = key;
+                        }));
+                    }
+                    catch
+                    {
+                        bmp.Dispose();
+                    }
+                }
+            });
         }
 
         private void PlaySelected()
