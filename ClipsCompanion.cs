@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace ObsClipsCompanion
 {
@@ -167,7 +168,25 @@ namespace ObsClipsCompanion
             }
 
             EnsureObsRunning();
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
             Task.Run(() => ConnectionLoop(_cts.Token));
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Resume || _exiting) return;
+            AppLog.Info("System resumed from sleep — restarting OBS Clips cleanly so NVENC/DXGI/audio recover.");
+            UpdateUi("Recovering from sleep...", false, false);
+            Task.Run(async () =>
+            {
+                // Give GPU drivers, displays, and USB audio interfaces a few seconds to re-initialize
+                await Task.Delay(4000).ConfigureAwait(false);
+                if (_exiting) return;
+                await StopObsGracefullyAsync().ConfigureAwait(false);
+                if (_exiting) return;
+                _bufferStartedUtc = null;
+                EnsureObsRunning();
+            });
         }
 
         private void OnHotkeyPressed()
@@ -533,6 +552,17 @@ namespace ObsClipsCompanion
             else if (op == 7 && d != null)
             {
                 string reqType = d.ContainsKey("requestType") ? d["requestType"].ToString() : "";
+                if (d.ContainsKey("requestStatus"))
+                {
+                    var st = d["requestStatus"] as Dictionary<string, object>;
+                    if (st != null && st.ContainsKey("result") && !Convert.ToBoolean(st["result"]))
+                    {
+                        string comment = st.ContainsKey("comment") && st["comment"] != null ? st["comment"].ToString() : "unknown error";
+                        AppLog.Warn(string.Format("OBS request '{0}' failed: {1}", reqType, comment));
+                        if (reqType == "SaveReplayBuffer")
+                            ShowBalloon("Save Failed", comment, ToolTipIcon.Error);
+                    }
+                }
                 if (reqType == "GetReplayBufferStatus" && d.ContainsKey("responseData"))
                 {
                     var rd = d["responseData"] as Dictionary<string, object>;
@@ -751,6 +781,7 @@ namespace ObsClipsCompanion
 
         private void CleanupAndExit()
         {
+            try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
             try { UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID); } catch { }
             _cts.Cancel();
             _tooltipTimer.Stop();

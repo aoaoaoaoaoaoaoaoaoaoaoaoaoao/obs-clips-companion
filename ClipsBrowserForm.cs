@@ -122,12 +122,17 @@ namespace ObsClipsCompanion
             };
             rightPanel.Controls.Add(_hintLabel);
 
+            var rightBottom = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 44,
+                BackColor = Color.FromArgb(242, 244, 248)
+            };
             var hotkeysBtn = new Button
             {
                 Text = "Copy mpv Hotkeys",
-                Location = new Point(16, 438),
-                Size = new Size(156, 30),
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+                Location = new Point(16, 7),
+                Size = new Size(150, 30)
             };
             hotkeysBtn.Click += (s, e) =>
             {
@@ -135,14 +140,13 @@ namespace ObsClipsCompanion
                 MessageBox.Show("Copied F-key crop bindings to clipboard.\nPaste into %APPDATA%\\mpv\\input.conf.",
                     "mpv Hotkeys Copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            rightPanel.Controls.Add(hotkeysBtn);
+            rightBottom.Controls.Add(hotkeysBtn);
 
             var folderBtn = new Button
             {
                 Text = "Open Folder",
-                Location = new Point(180, 438),
-                Size = new Size(156, 30),
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+                Location = new Point(174, 7),
+                Size = new Size(150, 30)
             };
             folderBtn.Click += (s, e) =>
             {
@@ -153,7 +157,8 @@ namespace ObsClipsCompanion
                 }
                 catch (Exception ex) { AppLog.Error("Failed opening clips folder", ex); }
             };
-            rightPanel.Controls.Add(folderBtn);
+            rightBottom.Controls.Add(folderBtn);
+            rightPanel.Controls.Add(rightBottom);
 
             var leftBottom = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(10, 6, 10, 6) };
             var refreshBtn = new Button { Text = "Refresh", Location = new Point(10, 7), Size = new Size(88, 29) };

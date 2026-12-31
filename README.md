@@ -10,6 +10,11 @@ A lightweight Windows system-tray companion for instant replay clipping across o
 * **Built-In Clip Browser & Per-Monitor Playback** — Browse all recorded clips with preview thumbnails and watch either all monitors together or any single monitor in **mpv** or **VLC**. Includes a one-click **Copy mpv Hotkeys** button.
 * **Profile Switching** — Return to your previous OBS profile anytime from the tray menu when you want to stream.
 
+## Screenshots
+| Settings & First-Time Setup | Clip Browser (Per-Monitor Playback) |
+| :---: | :---: |
+| ![Settings](screenshots/settings.png) | ![Clip Browser](screenshots/clip-browser.png) |
+
 ## Requirements
 * **Windows 10 (1903+) or Windows 11** (64-bit)
 * **OBS Studio 31.0+** recommended *(OBS 28+ minimum for built-in WebSocket v5)*
