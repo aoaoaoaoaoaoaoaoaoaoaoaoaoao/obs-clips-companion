@@ -424,6 +424,12 @@ namespace ObsClipsCompanion
                 _warningLabel.Text = "Note: GTX 10-series HEVC has no B-frames; buffer RAM may be slightly higher.";
                 _applyButton.Enabled = true;
             }
+            else if ((canvas.Width * (double)canvas.Height * fps) > 900000000.0)
+            {
+                _warningLabel.ForeColor = Color.FromArgb(180, 110, 0);
+                _warningLabel.Text = "⚠ High pixel rate (~" + Math.Round((canvas.Width * (double)canvas.Height * fps) / 1000000000.0, 2) + " Gpx/s) — may drop frames in games; 30 fps recommended.";
+                _applyButton.Enabled = true;
+            }
             else if (canvas.Width * (double)canvas.Height > 16000000 && fps == 60 && preset == "High")
             {
                 _warningLabel.ForeColor = Color.FromArgb(180, 110, 0);

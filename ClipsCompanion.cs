@@ -83,6 +83,8 @@ namespace ObsClipsCompanion
 
         private readonly Icon _iconBufferingGreen;
         private readonly Icon _iconBufferingRed;
+        private readonly Icon _iconSaving;
+        private readonly Icon _iconPerfWarning;
         private readonly Icon _iconConnecting;
         private readonly Icon _iconStopped;
 
@@ -100,6 +102,15 @@ namespace ObsClipsCompanion
         private int _reqCounter = 1;
         private int _launchedObsPid = 0;
         private DateTime? _bufferStartedUtc = null;
+        private DateTime? _savingStartedUtc = null;
+        private volatile bool _saving = false;
+        private volatile bool _perfWarning = false;
+        private int _perfSkipPct = 0;
+        private int _cleanPollCount = 0;
+        private long _prevOutputTotal = -1;
+        private long _prevOutputSkipped = -1;
+        private long _prevRenderTotal = -1;
+        private long _prevRenderSkipped = -1;
         private readonly System.Windows.Forms.Timer _tooltipTimer;
 
         public CompanionContext(CompanionSettings settings)
@@ -109,6 +120,8 @@ namespace ObsClipsCompanion
 
             _iconBufferingGreen = CreateStatusIcon(Color.FromArgb(46, 204, 113));
             _iconBufferingRed = CreateStatusIcon(Color.FromArgb(235, 87, 87));
+            _iconSaving = CreateStatusIcon(Color.FromArgb(155, 89, 182));       // Purple while saving
+            _iconPerfWarning = CreateStatusIcon(Color.FromArgb(230, 126, 34));  // Orange on frame drops
             _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15));
             _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));
 
@@ -155,9 +168,19 @@ namespace ObsClipsCompanion
 
             _hotkeyWindow = new HotkeyWindow(OnHotkeyPressed);
             _tooltipTimer = new System.Windows.Forms.Timer { Interval = 5000 };
-            _tooltipTimer.Tick += (s, e) =>
+            _tooltipTimer.Tick += async (s, e) =>
             {
-                if (_connected && _buffering) RefreshBufferingStatusText();
+                if (_saving && _savingStartedUtc.HasValue && (DateTime.UtcNow - _savingStartedUtc.Value).TotalSeconds > 20)
+                {
+                    _saving = false;
+                    _savingStartedUtc = null;
+                }
+                if (_connected && _buffering)
+                {
+                    RefreshBufferingStatusText();
+                    try { await SendRequest("GetStats", null, _cts.Token); }
+                    catch { }
+                }
             };
             _tooltipTimer.Start();
             LoadLastClip();
@@ -524,17 +547,31 @@ namespace ObsClipsCompanion
             return null;
         }
 
+        private void ResetPerfCounters()
+        {
+            _perfWarning = false;
+            _perfSkipPct = 0;
+            _cleanPollCount = 0;
+            _prevOutputTotal = -1;
+            _prevOutputSkipped = -1;
+            _prevRenderTotal = -1;
+            _prevRenderSkipped = -1;
+        }
+
         private string FormatBufferingStatus()
         {
+            if (_saving) return "Saving replay...";
+
             int targetSec = Math.Max(1, _settings.BufferMinutes) * 60;
+            string lagTag = _perfWarning ? string.Format(" [LAG: {0}% dropped]", _perfSkipPct) : "";
             if (!_bufferStartedUtc.HasValue)
-                return string.Format("Buffering ({0} min, {1} fps)", _settings.BufferMinutes, _settings.Fps);
+                return string.Format("Buffering ({0} min, {1} fps){2}", _settings.BufferMinutes, _settings.Fps, lagTag);
 
             int elapsedSec = Math.Max(0, (int)(DateTime.UtcNow - _bufferStartedUtc.Value).TotalSeconds);
             if (elapsedSec >= targetSec)
-                return string.Format("Buffering ({0} full, {1} fps)", FormatDuration(targetSec), _settings.Fps);
+                return string.Format("Buffering ({0} full, {1} fps){2}", FormatDuration(targetSec), _settings.Fps, lagTag);
 
-            return string.Format("Buffering ({0} / {1}, {2} fps)", FormatDuration(elapsedSec), FormatDuration(targetSec), _settings.Fps);
+            return string.Format("Buffering ({0} / {1}, {2} fps){3}", FormatDuration(elapsedSec), FormatDuration(targetSec), _settings.Fps, lagTag);
         }
 
         private static string FormatDuration(int totalSeconds)
@@ -549,10 +586,7 @@ namespace ObsClipsCompanion
         private void RefreshBufferingStatusText()
         {
             if (!_connected || !_buffering) return;
-            string status = FormatBufferingStatus();
-            _statusItem.Text = "Status: " + status;
-            string tip = "OBS Clips: " + status;
-            _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+            UpdateUi(FormatBufferingStatus(), true, true);
         }
 
         private async Task HandleMessage(string raw, string password, CancellationToken ct)
@@ -608,7 +642,12 @@ namespace ObsClipsCompanion
                         string comment = st.ContainsKey("comment") && st["comment"] != null ? st["comment"].ToString() : "unknown error";
                         AppLog.Warn(string.Format("OBS request '{0}' failed: {1}", reqType, comment));
                         if (reqType == "SaveReplayBuffer")
+                        {
+                            _saving = false;
+                            _savingStartedUtc = null;
+                            UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", _connected, _buffering);
                             ShowBalloon("Save Failed", comment, ToolTipIcon.Error);
+                        }
                     }
                 }
                 if (reqType == "GetReplayBufferStatus" && d.ContainsKey("responseData"))
@@ -620,10 +659,17 @@ namespace ObsClipsCompanion
                         if (active && !_bufferStartedUtc.HasValue)
                             _bufferStartedUtc = GetRunningClipsObsStartUtc() ?? DateTime.UtcNow;
                         else if (!active)
+                        {
                             _bufferStartedUtc = null;
+                            ResetPerfCounters();
+                        }
                         _buffering = active;
                         UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                     }
+                }
+                else if (reqType == "GetStats" && d.ContainsKey("responseData"))
+                {
+                    HandleStatsResponse(d["responseData"] as Dictionary<string, object>);
                 }
             }
             else if (op == 5 && d != null)
@@ -635,16 +681,85 @@ namespace ObsClipsCompanion
                 {
                     bool active = Convert.ToBoolean(ed["outputActive"]);
                     if (active && !_bufferStartedUtc.HasValue) _bufferStartedUtc = DateTime.UtcNow;
-                    else if (!active) _bufferStartedUtc = null;
+                    else if (!active)
+                    {
+                        _bufferStartedUtc = null;
+                        _saving = false;
+                        _savingStartedUtc = null;
+                        ResetPerfCounters();
+                    }
                     _buffering = active;
                     UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                 }
                 else if (eventType == "ReplayBufferSaved" && ed != null && ed.ContainsKey("savedReplayPath"))
                 {
+                    _saving = false;
+                    _savingStartedUtc = null;
                     string path = ed["savedReplayPath"].ToString();
                     SaveLastClip(path);
+                    UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                     ShowBalloon("Clip Saved", Path.GetFileName(path), ToolTipIcon.Info);
                 }
+            }
+        }
+
+        private void HandleStatsResponse(Dictionary<string, object> rd)
+        {
+            if (rd == null || !_buffering) return;
+            try
+            {
+                long outTotal = rd.ContainsKey("outputTotalFrames") ? Convert.ToInt64(rd["outputTotalFrames"]) : 0;
+                long outSkip = rd.ContainsKey("outputSkippedFrames") ? Convert.ToInt64(rd["outputSkippedFrames"]) : 0;
+                long renTotal = rd.ContainsKey("renderTotalFrames") ? Convert.ToInt64(rd["renderTotalFrames"]) : 0;
+                long renSkip = rd.ContainsKey("renderSkippedFrames") ? Convert.ToInt64(rd["renderSkippedFrames"]) : 0;
+
+                if (_prevOutputTotal >= 0 && outTotal >= _prevOutputTotal && renTotal >= _prevRenderTotal)
+                {
+                    long dOutT = outTotal - _prevOutputTotal;
+                    long dOutS = outSkip - _prevOutputSkipped;
+                    long dRenT = renTotal - _prevRenderTotal;
+                    long dRenS = renSkip - _prevRenderSkipped;
+
+                    double outPct = dOutT > 10 ? (100.0 * dOutS / dOutT) : 0.0;
+                    double renPct = dRenT > 10 ? (100.0 * dRenS / dRenT) : 0.0;
+                    double worst = Math.Max(outPct, renPct);
+
+                    if (worst >= 5.0)
+                    {
+                        bool wasWarn = _perfWarning;
+                        _perfWarning = true;
+                        _perfSkipPct = (int)Math.Round(worst);
+                        _cleanPollCount = 0;
+                        if (!wasWarn)
+                        {
+                            string kind = outPct >= renPct ? "encoding (NVENC/AMF)" : "rendering (GPU)";
+                            AppLog.Warn(string.Format("Performance drop detected: {0}% skipped frames ({1}).", _perfSkipPct, kind));
+                        }
+                        UpdateUi(FormatBufferingStatus(), true, true);
+                    }
+                    else if (_perfWarning)
+                    {
+                        if (worst < 2.0) _cleanPollCount++;
+                        else _cleanPollCount = 0;
+
+                        if (_cleanPollCount >= 2)
+                        {
+                            _perfWarning = false;
+                            _perfSkipPct = 0;
+                            _cleanPollCount = 0;
+                            UpdateUi(FormatBufferingStatus(), true, true);
+                        }
+                    }
+                }
+
+                _prevOutputTotal = outTotal;
+                _prevOutputSkipped = outSkip;
+                _prevRenderTotal = renTotal;
+                _prevRenderSkipped = renSkip;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Failed parsing GetStats response: " + ex.Message);
             }
         }
 
@@ -686,8 +801,17 @@ namespace ObsClipsCompanion
                 ShowBalloon("Replay Buffer Off", "Start the replay buffer first from the tray menu.", ToolTipIcon.Warning);
                 return;
             }
+            _saving = true;
+            _savingStartedUtc = DateTime.UtcNow;
+            UpdateUi("Saving replay...", true, true);
             try { await SendRequest("SaveReplayBuffer", null, _cts.Token); }
-            catch (Exception ex) { AppLog.Error("SaveReplayBuffer failed", ex); }
+            catch (Exception ex)
+            {
+                _saving = false;
+                _savingStartedUtc = null;
+                UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", _connected, _buffering);
+                AppLog.Error("SaveReplayBuffer failed", ex);
+            }
         }
 
         private async void ToggleReplayBufferAsync()
@@ -838,6 +962,8 @@ namespace ObsClipsCompanion
             _trayIcon.Dispose();
             _iconBufferingGreen.Dispose();
             _iconBufferingRed.Dispose();
+            _iconSaving.Dispose();
+            _iconPerfWarning.Dispose();
             _iconConnecting.Dispose();
             _iconStopped.Dispose();
             _hotkeyWindow.Dispose();
@@ -854,9 +980,13 @@ namespace ObsClipsCompanion
                 _toggleItem.Text = buffering ? "Stop Replay Buffer" : "Start Replay Buffer";
                 _trayIcon.Icon = !connected
                     ? _iconConnecting
-                    : (buffering
-                        ? (_settings.TrayIconColor == "Red" ? _iconBufferingRed : _iconBufferingGreen)
-                        : _iconStopped);
+                    : (_saving
+                        ? _iconSaving
+                        : (buffering
+                            ? (_perfWarning
+                                ? _iconPerfWarning
+                                : (_settings.TrayIconColor == "Red" ? _iconBufferingRed : _iconBufferingGreen))
+                            : _iconStopped));
 
                 string tip = "OBS Clips: " + status;
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
