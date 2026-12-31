@@ -152,7 +152,8 @@ namespace ObsClipsInstaller
 
         public InstallerForm()
         {
-            AutoScaleMode = AutoScaleMode.None;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 9.5f);
             Text = Program.AppName + " Setup (v" + Program.AppVersion + ")";
             StartPosition = FormStartPosition.CenterScreen;

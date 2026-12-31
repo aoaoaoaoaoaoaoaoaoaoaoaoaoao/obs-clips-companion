@@ -50,7 +50,8 @@ namespace ObsClipsCompanion
             _mics = HardwareDetector.DetectMicrophones();
             _speakers = HardwareDetector.DetectSpeakers();
 
-            AutoScaleMode = AutoScaleMode.None;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Segoe UI", 9.5f);
             Text = isFirstRun ? "OBS Clips Companion - First-Time Setup" : "OBS Clips Companion - Settings";
             StartPosition = FormStartPosition.CenterScreen;

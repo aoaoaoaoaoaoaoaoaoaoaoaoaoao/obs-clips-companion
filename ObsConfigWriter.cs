@@ -293,8 +293,66 @@ RecRBPrefix=Clip
             string existingDesktopId = !string.IsNullOrEmpty(settings.DesktopAudioDeviceId) ? settings.DesktopAudioDeviceId : "default";
             bool desktopMuted = existingDesktopId.Equals("none", StringComparison.OrdinalIgnoreCase);
             string obsDesktopId = desktopMuted ? "default" : existingDesktopId;
-            string existingSceneFile = Path.Combine(scenesDir, "Clips.json");
+            string sceneFilePath = Path.Combine(scenesDir, "Clips.json");
             var js = new JavaScriptSerializer();
+
+            // Load existing Clips.json if present so manual OBS tweaks (filters, gain, extra overlays) are preserved
+            Dictionary<string, object> sceneDoc = null;
+            if (File.Exists(sceneFilePath))
+            {
+                try { sceneDoc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(sceneFilePath)); }
+                catch (Exception ex) { AppLog.Warn("Could not parse existing Clips.json; regenerating: " + ex.Message); }
+            }
+
+            string sceneName = "Clips Canvas";
+            if (sceneDoc != null && sceneDoc.ContainsKey("current_scene") && sceneDoc["current_scene"] != null)
+                sceneName = sceneDoc["current_scene"].ToString();
+
+            var preservedSources = new List<Dictionary<string, object>>();
+            var preservedItems = new List<Dictionary<string, object>>();
+            var oldMonitorSourceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, object> existingSceneObj = null;
+
+            if (sceneDoc != null && sceneDoc.ContainsKey("sources"))
+            {
+                var oldSources = sceneDoc["sources"] as System.Collections.ArrayList;
+                if (oldSources != null)
+                {
+                    foreach (object rawSrc in oldSources)
+                    {
+                        var src = rawSrc as Dictionary<string, object>;
+                        if (src == null) continue;
+                        string id = src.ContainsKey("id") ? src["id"].ToString() : "";
+                        string name = src.ContainsKey("name") ? src["name"].ToString() : "";
+                        if (id == "monitor_capture")
+                            oldMonitorSourceNames.Add(name);
+                        else if (id == "scene" && name == sceneName)
+                            existingSceneObj = src;
+                        else
+                            preservedSources.Add(src);
+                    }
+                }
+            }
+
+            if (existingSceneObj != null && existingSceneObj.ContainsKey("settings"))
+            {
+                var st = existingSceneObj["settings"] as Dictionary<string, object>;
+                if (st != null && st.ContainsKey("items"))
+                {
+                    var oldItems = st["items"] as System.Collections.ArrayList;
+                    if (oldItems != null)
+                    {
+                        foreach (object rawItem in oldItems)
+                        {
+                            var it = rawItem as Dictionary<string, object>;
+                            if (it == null) continue;
+                            string itemName = it.ContainsKey("name") ? it["name"].ToString() : "";
+                            if (!oldMonitorSourceNames.Contains(itemName))
+                                preservedItems.Add(it);
+                        }
+                    }
+                }
+            }
 
             var sources = new List<Dictionary<string, object>>();
             var items = new List<Dictionary<string, object>>();
@@ -350,65 +408,75 @@ RecRBPrefix=Clip
                 });
             }
 
-            string sceneName = "Clips Canvas";
-            sources.Add(new Dictionary<string, object>
+            // Re-attach preserved user overlays on top of monitor captures
+            foreach (var extraItem in preservedItems)
             {
-                { "prev_ver", 537001986 },
-                { "name", sceneName },
-                { "uuid", Guid.NewGuid().ToString() },
-                { "id", "scene" },
-                { "versioned_id", "scene" },
-                { "settings", new Dictionary<string, object>
-                    {
-                        { "id_counter", itemId - 1 },
-                        { "custom_size", false },
-                        { "items", items }
-                    }
-                },
-                { "mixers", 0 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
-                { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
-                { "private_settings", new Dictionary<string, object>() }
-            });
+                extraItem["id"] = itemId++;
+                items.Add(extraItem);
+            }
+            sources.AddRange(preservedSources);
 
-            var sceneDoc = new Dictionary<string, object>
+            if (existingSceneObj != null)
             {
-                { "name", "Clips" },
-                { "current_scene", sceneName },
-                { "current_program_scene", sceneName },
-                { "scene_order", new[] { new Dictionary<string, object> { { "name", sceneName } } } },
-                { "current_transition", "Cut" },
-                { "transition_duration", 300 },
-                { "transitions", new object[0] },
-                { "quick_transitions", new object[0] },
-                { "saved_projectors", new object[0] },
-                { "scaling_enabled", false },
-                { "scaling_level", 0 },
-                { "scaling_off_x", 0.0 },
-                { "scaling_off_y", 0.0 },
-                { "DesktopAudioDevice1", new Dictionary<string, object>
-                    {
-                        { "prev_ver", 537001986 }, { "name", "Desktop Audio" }, { "uuid", Guid.NewGuid().ToString() },
-                        { "id", "wasapi_output_capture" }, { "versioned_id", "wasapi_output_capture" },
-                        { "settings", new Dictionary<string, object> { { "device_id", obsDesktopId } } },
-                        { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
-                        { "enabled", !desktopMuted }, { "muted", desktopMuted }, { "monitoring_type", 0 },
-                        { "private_settings", new Dictionary<string, object>() }
-                    }
-                },
-                { "AuxAudioDevice1", new Dictionary<string, object>
-                    {
-                        { "prev_ver", 537001986 }, { "name", "Mic/Aux" }, { "uuid", Guid.NewGuid().ToString() },
-                        { "id", "wasapi_input_capture" }, { "versioned_id", "wasapi_input_capture" },
-                        { "settings", new Dictionary<string, object> { { "device_id", obsMicId } } },
-                        { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
-                        { "enabled", !micMuted }, { "muted", micMuted }, { "monitoring_type", 0 },
-                        { "private_settings", new Dictionary<string, object>() }
-                    }
-                },
-                { "sources", sources }
-            };
+                var st = existingSceneObj["settings"] as Dictionary<string, object> ?? new Dictionary<string, object>();
+                st["id_counter"] = itemId - 1;
+                st["items"] = items;
+                existingSceneObj["settings"] = st;
+                sources.Add(existingSceneObj);
+            }
+            else
+            {
+                sources.Add(new Dictionary<string, object>
+                {
+                    { "prev_ver", 537001986 },
+                    { "name", sceneName },
+                    { "uuid", Guid.NewGuid().ToString() },
+                    { "id", "scene" },
+                    { "versioned_id", "scene" },
+                    { "settings", new Dictionary<string, object>
+                        {
+                            { "id_counter", itemId - 1 },
+                            { "custom_size", false },
+                            { "items", items }
+                        }
+                    },
+                    { "mixers", 0 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                    { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                    { "private_settings", new Dictionary<string, object>() }
+                });
+            }
 
-            File.WriteAllText(existingSceneFile, js.Serialize(sceneDoc), new UTF8Encoding(false));
+            if (sceneDoc == null)
+            {
+                sceneDoc = new Dictionary<string, object>
+                {
+                    { "name", "Clips" },
+                    { "current_scene", sceneName },
+                    { "current_program_scene", sceneName },
+                    { "scene_order", new[] { new Dictionary<string, object> { { "name", sceneName } } } },
+                    { "current_transition", "Cut" },
+                    { "transition_duration", 300 },
+                    { "transitions", new object[0] },
+                    { "quick_transitions", new object[0] },
+                    { "saved_projectors", new object[0] },
+                    { "scaling_enabled", false },
+                    { "scaling_level", 0 },
+                    { "scaling_off_x", 0.0 },
+                    { "scaling_off_y", 0.0 }
+                };
+            }
+
+            sceneDoc["DesktopAudioDevice1"] = UpdateAudioDeviceNode(
+                sceneDoc.ContainsKey("DesktopAudioDevice1") ? sceneDoc["DesktopAudioDevice1"] as Dictionary<string, object> : null,
+                "Desktop Audio", "wasapi_output_capture", obsDesktopId, !desktopMuted, desktopMuted);
+
+            sceneDoc["AuxAudioDevice1"] = UpdateAudioDeviceNode(
+                sceneDoc.ContainsKey("AuxAudioDevice1") ? sceneDoc["AuxAudioDevice1"] as Dictionary<string, object> : null,
+                "Mic/Aux", "wasapi_input_capture", obsMicId, !micMuted, micMuted);
+
+            sceneDoc["sources"] = sources;
+
+            File.WriteAllText(sceneFilePath, js.Serialize(sceneDoc), new UTF8Encoding(false));
 
             string wsCfg = Path.Combine(ObsAppData, @"plugin_config\obs-websocket\config.json");
             if (File.Exists(wsCfg))
@@ -430,11 +498,37 @@ RecRBPrefix=Clip
                 canvas.Width, canvas.Height, settings.Fps, settings.Codec, settings.QualityPreset, settings.BufferMinutes, ramCapMb));
         }
 
-        private static string BuildEncoderJson(string codec, string preset, GpuInfo gpu)
+        private static Dictionary<string, object> UpdateAudioDeviceNode(
+            Dictionary<string, object> existing, string defaultName, string sourceId,
+            string deviceId, bool enabled, bool muted)
+        {
+            if (existing == null)
+            {
+                existing = new Dictionary<string, object>
+                {
+                    { "prev_ver", 537001986 }, { "name", defaultName }, { "uuid", Guid.NewGuid().ToString() },
+                    { "id", sourceId }, { "versioned_id", sourceId },
+                    { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
+                    { "monitoring_type", 0 }, { "private_settings", new Dictionary<string, object>() }
+                };
+            }
+
+            var st = existing.ContainsKey("settings") ? existing["settings"] as Dictionary<string, object> : null;
+            if (st == null) st = new Dictionary<string, object>();
+            st["device_id"] = deviceId;
+            existing["settings"] = st;
+            existing["enabled"] = enabled;
+            existing["muted"] = muted;
+            return existing;
+        }
+
+        public static string BuildEncoderJson(string codec, string preset, GpuInfo gpu)
         {
             int cqp = preset == "Light" ? 26 : (preset == "High" ? 19 : 23);
             int keyint = preset == "Light" ? 3 : 2;
-            int bf = gpu.SupportsHevcBFrames ? 2 : 0;
+            // H.264 supports B-frames on all modern/older hardware encoders; only HEVC/AV1 need the capability flag
+            bool isH264 = codec.Contains("h264") || codec == "obs_qsv11_v2";
+            int bf = isH264 ? 2 : (gpu.SupportsHevcBFrames ? 2 : 0);
 
             if (codec.StartsWith("obs_nvenc_"))
             {

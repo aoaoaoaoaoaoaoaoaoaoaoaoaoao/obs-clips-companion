@@ -362,6 +362,32 @@ namespace ObsClipsCompanion
             return edidMap.TryGetValue(norm, out name) ? name : fallback;
         }
 
+        public static List<int> FindClipsObsPids(int trackedPid)
+        {
+            var pids = new List<int>();
+            try
+            {
+                using (var searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'obs64.exe'"))
+                {
+                    foreach (ManagementObject obj in searcher.Get())
+                    {
+                        int pid = Convert.ToInt32(obj["ProcessId"]);
+                        string cmd = obj["CommandLine"] != null ? obj["CommandLine"].ToString() : "";
+                        bool isClipsCmd = Regex.IsMatch(cmd, @"--profile\s+(""?Clips""?)(\s|$)", RegexOptions.IgnoreCase);
+                        if (isClipsCmd || (trackedPid > 0 && pid == trackedPid))
+                            pids.Add(pid);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed querying obs64.exe command lines", ex);
+                if (trackedPid > 0) pids.Add(trackedPid);
+            }
+            return pids.Distinct().ToList();
+        }
+
         public static List<MonitorInfo> DetectMonitors()
         {
             var edidNames = ReadEdidMonitorNames();
@@ -583,7 +609,8 @@ namespace ObsClipsCompanion
             }
             catch (Exception ex)
             {
-                AppLog.Warn("Failed enumerating microphones: " + ex.Message);
+                string kind = dataFlow == 1 ? "microphones" : "speakers";
+                AppLog.Warn("Failed enumerating " + kind + ": " + ex.Message);
             }
 
             return list;

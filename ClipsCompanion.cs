@@ -97,6 +97,7 @@ namespace ObsClipsCompanion
         private string _lastClipPath = null;
         private string _lastWsError = null;
         private int _reqCounter = 1;
+        private int _launchedObsPid = 0;
 
         public CompanionContext(CompanionSettings settings)
         {
@@ -190,8 +191,9 @@ namespace ObsClipsCompanion
 
             try
             {
-                Process.Start(psi);
-                AppLog.Info("Launched OBS: " + obsExe);
+                var proc = Process.Start(psi);
+                if (proc != null) _launchedObsPid = proc.Id;
+                AppLog.Info("Launched OBS: " + obsExe + " (PID " + _launchedObsPid + ")");
             }
             catch (Exception ex)
             {
@@ -200,34 +202,50 @@ namespace ObsClipsCompanion
             }
         }
 
-        private void StopObsGracefully()
+        private async Task StopObsGracefullyAsync()
         {
+            var clipsPids = HardwareDetector.FindClipsObsPids(_launchedObsPid);
+            if (clipsPids.Count == 0)
+            {
+                AppLog.Info("No OBS Clips instance found to stop.");
+                return;
+            }
+
             if (_connected && _buffering)
             {
-                try { SendRequest("StopReplayBuffer", null, CancellationToken.None).Wait(1000); }
+                try
+                {
+                    using (var stopCts = new CancellationTokenSource(1000))
+                        await SendRequest("StopReplayBuffer", null, stopCts.Token).ConfigureAwait(false);
+                }
                 catch (Exception ex) { AppLog.Warn("StopReplayBuffer before exit failed: " + ex.Message); }
             }
 
-            try
+            foreach (int pid in clipsPids)
             {
-                var psi = new ProcessStartInfo("taskkill", "/IM obs64.exe")
+                try
                 {
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
-                var tk = Process.Start(psi);
-                if (tk != null) tk.WaitForExit(3500);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("taskkill /IM obs64.exe failed", ex);
+                    var psi = new ProcessStartInfo("taskkill", "/PID " + pid)
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    var tk = Process.Start(psi);
+                    if (tk != null) tk.WaitForExit(3500);
+                    AppLog.Info("Sent graceful close to OBS Clips PID " + pid);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("taskkill /PID " + pid + " failed", ex);
+                }
             }
 
             for (int i = 0; i < 15; i++)
             {
-                if (Process.GetProcessesByName("obs64").Length == 0) break;
-                Thread.Sleep(200);
+                if (HardwareDetector.FindClipsObsPids(_launchedObsPid).Count == 0) break;
+                await Task.Delay(200).ConfigureAwait(false);
             }
+            _launchedObsPid = 0;
         }
 
         private void OpenSettings()
@@ -247,20 +265,21 @@ namespace ObsClipsCompanion
             }
 
             UpdateUi("Applying new settings...", false, false);
-            Task.Run(() =>
+            Task.Run(async () =>
             {
-                StopObsGracefully();
+                await StopObsGracefullyAsync().ConfigureAwait(false);
                 EnsureObsRunning();
             });
             ShowBalloon("Settings Applied", "OBS Clips restarted with your new settings.", ToolTipIcon.Info);
         }
 
-        private void SwitchToPreviousProfile()
+        private async void SwitchToPreviousProfile()
         {
             if (string.IsNullOrEmpty(_settings.PreviousProfile)) return;
 
             _exiting = true;
-            StopObsGracefully();
+            UpdateUi("Switching to " + _settings.PreviousProfile + "...", false, false);
+            await StopObsGracefullyAsync().ConfigureAwait(false);
 
             string obsExe = HardwareDetector.FindObsExePath(_settings.ObsExePath);
             if (obsExe != null)
@@ -284,7 +303,7 @@ namespace ObsClipsCompanion
                 catch (Exception ex) { AppLog.Error("Failed launching previous OBS profile", ex); }
             }
 
-            CleanupAndExit();
+            RunOnUi(CleanupAndExit);
         }
 
         private bool LoadWsConfig(out int port, out string password, out bool enabled)
@@ -349,7 +368,8 @@ namespace ObsClipsCompanion
                         var buffer = new byte[65536];
                         var sb = new StringBuilder();
 
-                        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                        bool shouldStayOpen = true;
+                        while (shouldStayOpen && ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                         {
                             sb.Clear();
                             WebSocketReceiveResult result;
@@ -361,12 +381,14 @@ namespace ObsClipsCompanion
                                     string desc = result.CloseStatusDescription ?? result.CloseStatus.ToString();
                                     _lastWsError = "WS closed: " + desc;
                                     AppLog.Warn("WebSocket closed by OBS: " + desc);
-                                    goto Reconnect;
+                                    shouldStayOpen = false;
+                                    break;
                                 }
                                 sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
                             } while (!result.EndOfMessage);
 
-                            await HandleMessage(sb.ToString(), password, ct);
+                            if (shouldStayOpen)
+                                await HandleMessage(sb.ToString(), password, ct);
                         }
                     }
                 }
@@ -382,7 +404,6 @@ namespace ObsClipsCompanion
                         AppLog.Warn(string.Format("WebSocket connect attempt #{0} failed (port {1}): {2}", failCount, port, ex.Message));
                 }
 
-            Reconnect:
                 _connected = false;
                 _buffering = false;
                 _ws = null;
@@ -644,11 +665,15 @@ namespace ObsClipsCompanion
             }
         }
 
-        private void ExitApp(bool stopObs)
+        private async void ExitApp(bool stopObs)
         {
             _exiting = true;
-            if (stopObs) StopObsGracefully();
-            CleanupAndExit();
+            if (stopObs)
+            {
+                UpdateUi("Stopping OBS Clips...", false, false);
+                await StopObsGracefullyAsync().ConfigureAwait(false);
+            }
+            RunOnUi(CleanupAndExit);
         }
 
         private void CleanupAndExit()
