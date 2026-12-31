@@ -282,11 +282,28 @@ namespace ObsClipsCompanion
                 }
             }
 
-            for (int i = 0; i < 15; i++)
+            // Wait up to 10 seconds for the OBS process(es) to actually exit so they don't overwrite Clips.json afterward
+            for (int i = 0; i < 50; i++)
             {
-                if (HardwareDetector.FindClipsObsPids(_launchedObsPid).Count == 0) break;
+                bool anyAlive = false;
+                foreach (int pid in clipsPids)
+                {
+                    try
+                    {
+                        using (var p = Process.GetProcessById(pid))
+                        {
+                            if (!p.HasExited) anyAlive = true;
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Process already exited
+                    }
+                }
+                if (!anyAlive) break;
                 await Task.Delay(200).ConfigureAwait(false);
             }
+            await Task.Delay(300).ConfigureAwait(false);
             _launchedObsPid = 0;
         }
 
