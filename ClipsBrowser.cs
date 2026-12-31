@@ -58,18 +58,13 @@ namespace ObsClipsCompanion
 
                 hr = factory.GetImage(new SIZE(width, height), SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK, out hBitmap);
                 if (hr != 0 || hBitmap == IntPtr.Zero)
-                {
                     hr = factory.GetImage(new SIZE(width, height), SIIGBF_RESIZETOFIT, out hBitmap);
-                }
 
                 Marshal.ReleaseComObject(factory);
-
                 if (hr != 0 || hBitmap == IntPtr.Zero) return CreatePlaceholder(width, height);
 
                 using (var raw = Image.FromHbitmap(hBitmap))
-                {
                     return Letterbox(raw, width, height);
-                }
             }
             catch
             {
@@ -87,7 +82,7 @@ namespace ObsClipsCompanion
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.FromArgb(30, 33, 42));
+                g.Clear(Color.FromArgb(26, 29, 36));
                 int cx = width / 2;
                 int cy = height / 2;
                 int r = Math.Min(width, height) / 6;
@@ -97,7 +92,7 @@ namespace ObsClipsCompanion
                     new Point(cx - r / 2, cy + r),
                     new Point(cx + r, cy)
                 };
-                using (var b = new SolidBrush(Color.FromArgb(120, 255, 255, 255)))
+                using (var b = new SolidBrush(Color.FromArgb(110, 255, 255, 255)))
                     g.FillPolygon(b, pts);
             }
             return bmp;
@@ -110,14 +105,12 @@ namespace ObsClipsCompanion
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.FromArgb(20, 22, 28));
+                g.Clear(Color.FromArgb(18, 20, 26));
 
                 float scale = Math.Min((float)targetW / src.Width, (float)targetH / src.Height);
                 int w = (int)Math.Round(src.Width * scale);
                 int h = (int)Math.Round(src.Height * scale);
-                int x = (targetW - w) / 2;
-                int y = (targetH - h) / 2;
-                g.DrawImage(src, x, y, w, h);
+                g.DrawImage(src, (targetW - w) / 2, (targetH - h) / 2, w, h);
             }
             return dst;
         }
@@ -125,8 +118,32 @@ namespace ObsClipsCompanion
 
     public static class PlayerHelper
     {
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        private static extern uint AssocQueryString(uint flags, uint str, string pszAssoc, string pszExtra, StringBuilder pszOut, ref uint pcchOut);
+
+        private static string GetDefaultMp4Exe()
+        {
+            try
+            {
+                var sb = new StringBuilder(512);
+                uint len = (uint)sb.Capacity;
+                uint hr = AssocQueryString(0, 2 /* ASSOCSTR_EXECUTABLE */, ".mp4", "open", sb, ref len);
+                if (hr == 0 && sb.Length > 0)
+                {
+                    string path = sb.ToString();
+                    if (File.Exists(path)) return path;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public static string FindMpvPath()
         {
+            string assoc = GetDefaultMp4Exe();
+            if (assoc != null && Path.GetFileName(assoc).IndexOf("mpv", StringComparison.OrdinalIgnoreCase) >= 0)
+                return assoc;
+
             string fromPath = FindInPath("mpv.exe");
             if (fromPath != null) return fromPath;
 
@@ -157,6 +174,10 @@ namespace ObsClipsCompanion
 
         public static string FindVlcPath()
         {
+            string assoc = GetDefaultMp4Exe();
+            if (assoc != null && Path.GetFileName(assoc).IndexOf("vlc", StringComparison.OrdinalIgnoreCase) >= 0)
+                return assoc;
+
             string fromPath = FindInPath("vlc.exe");
             if (fromPath != null) return fromPath;
 
@@ -343,7 +364,7 @@ namespace ObsClipsCompanion
         public static string BuildMpvInputConf(CompanionSettings settings)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("# OBS Clips Companion — mpv view hotkeys");
+            sb.AppendLine("# OBS Clips Companion - mpv view hotkeys");
             sb.AppendLine("# Paste into %APPDATA%\\mpv\\input.conf");
             int keyNum = 1;
             foreach (var m in settings.CanvasMonitors)
@@ -360,25 +381,19 @@ namespace ObsClipsCompanion
 
     public class ClipsBrowserForm : Form
     {
-        private const int ThumbW = 160;
-        private const int ThumbH = 90;
+        private const int PreviewW = 320;
+        private const int PreviewH = 180;
 
         private readonly CompanionSettings _settings;
         private readonly ListView _listView;
-        private readonly ImageList _thumbList;
-        private readonly ComboBox _viewBox;
+        private readonly PictureBox _previewBox;
+        private readonly Label _previewTitle;
         private readonly ComboBox _playerBox;
         private readonly Label _hintLabel;
+        private readonly FlowLayoutPanel _watchButtonsPanel;
         private readonly string _mpvPath;
         private readonly string _vlcPath;
-        private int _loadGeneration = 0;
-
-        private class ViewOption
-        {
-            public string Label { get; set; }
-            public CanvasMonitorLayout Monitor { get; set; }
-            public override string ToString() { return Label; }
-        }
+        private int _thumbGen = 0;
 
         private class PlayerOption
         {
@@ -395,102 +410,102 @@ namespace ObsClipsCompanion
             _mpvPath = PlayerHelper.FindMpvPath();
             _vlcPath = PlayerHelper.FindVlcPath();
 
-            Text = "OBS Clips Companion — Recorded Clips";
+            Text = "OBS Clips Companion - Recorded Clips";
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(780, 560);
-            MinimumSize = new Size(640, 420);
+            Size = new Size(860, 520);
+            MinimumSize = new Size(760, 440);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
-            var topPanel = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(12, 10, 12, 6) };
-            topPanel.Controls.Add(new Label { Text = "View:", Location = new Point(12, 14), AutoSize = true });
-            _viewBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(56, 10), Size = new Size(270, 26) };
-            _viewBox.Items.Add(new ViewOption
+            // Right side: Preview + One-click Watch buttons
+            var rightPanel = new Panel
             {
-                Label = _settings.CanvasWidth > 0
-                    ? string.Format("All Monitors ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
-                    : "All Monitors",
-                Monitor = null
+                Dock = DockStyle.Right,
+                Width = 352,
+                Padding = new Padding(14, 12, 14, 12),
+                BackColor = Color.FromArgb(242, 244, 248)
+            };
+
+            _previewBox = new PictureBox
+            {
+                Location = new Point(16, 14),
+                Size = new Size(PreviewW, PreviewH),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.FromArgb(20, 22, 28),
+                Image = ThumbnailHelper.CreatePlaceholder(PreviewW, PreviewH)
+            };
+            rightPanel.Controls.Add(_previewBox);
+
+            _previewTitle = new Label
+            {
+                Location = new Point(16, 200),
+                Size = new Size(PreviewW, 22),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(40, 45, 55),
+                Text = "Select a clip"
+            };
+            rightPanel.Controls.Add(_previewTitle);
+
+            rightPanel.Controls.Add(new Label
+            {
+                Text = "Player:",
+                Location = new Point(16, 230),
+                AutoSize = true
             });
-            foreach (var m in _settings.CanvasMonitors)
+            _playerBox = new ComboBox
             {
-                _viewBox.Items.Add(new ViewOption
-                {
-                    Label = string.Format("{0} ({1}×{2})", m.Name, m.Width, m.Height),
-                    Monitor = m
-                });
-            }
-            _viewBox.SelectedIndex = 0;
-            topPanel.Controls.Add(_viewBox);
-
-            topPanel.Controls.Add(new Label { Text = "Player:", Location = new Point(342, 14), AutoSize = true });
-            _playerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(396, 10), Size = new Size(210, 26) };
-            if (_mpvPath != null) _playerBox.Items.Add(new PlayerOption { Id = "mpv", Label = "mpv (instant crop)" });
-            if (_vlcPath != null) _playerBox.Items.Add(new PlayerOption { Id = "vlc", Label = "VLC (croppadd filter)" });
-            _playerBox.Items.Add(new PlayerOption { Id = "default", Label = "Default Player (full canvas)" });
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(70, 226),
+                Size = new Size(266, 26)
+            };
+            if (_mpvPath != null) _playerBox.Items.Add(new PlayerOption { Id = "mpv", Label = "mpv" });
+            if (_vlcPath != null) _playerBox.Items.Add(new PlayerOption { Id = "vlc", Label = "VLC" });
+            _playerBox.Items.Add(new PlayerOption { Id = "default", Label = "Default Player" });
             _playerBox.SelectedIndex = 0;
-            topPanel.Controls.Add(_playerBox);
+            rightPanel.Controls.Add(_playerBox);
 
-            var refreshBtn = new Button { Text = "Refresh", Location = new Point(660, 9), Size = new Size(92, 28), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            refreshBtn.Click += (s, e) => LoadClips();
-            topPanel.Controls.Add(refreshBtn);
-
-            _thumbList = new ImageList
+            _watchButtonsPanel = new FlowLayoutPanel
             {
-                ImageSize = new Size(ThumbW, ThumbH),
-                ColorDepth = ColorDepth.Depth32Bit
+                Location = new Point(16, 262),
+                Size = new Size(PreviewW, 130),
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true
             };
-            _thumbList.Images.Add("placeholder", ThumbnailHelper.CreatePlaceholder(ThumbW, ThumbH));
+            BuildWatchButtons();
+            rightPanel.Controls.Add(_watchButtonsPanel);
 
-            _listView = new ListView
-            {
-                Dock = DockStyle.Fill,
-                View = View.Tile,
-                TileSize = new Size(360, 106),
-                LargeImageList = _thumbList,
-                FullRowSelect = true,
-                MultiSelect = false,
-                BackColor = Color.White
-            };
-            _listView.Columns.Add("Clip");
-            _listView.Columns.Add("Date");
-            _listView.Columns.Add("Size");
-            _listView.DoubleClick += (s, e) => PlaySelected();
-
-            var bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 74, Padding = new Padding(12, 8, 12, 10) };
             _hintLabel = new Label
             {
-                Location = new Point(12, 6),
-                Size = new Size(736, 20),
-                ForeColor = Color.FromArgb(90, 100, 115),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                Location = new Point(16, 398),
+                Size = new Size(PreviewW, 34),
+                Font = new Font("Segoe UI", 8.25f),
+                ForeColor = Color.FromArgb(95, 105, 120)
             };
-            bottomPanel.Controls.Add(_hintLabel);
+            rightPanel.Controls.Add(_hintLabel);
 
-            var playBtn = new Button
+            var hotkeysBtn = new Button
             {
-                Text = "Play",
-                Location = new Point(12, 32),
-                Size = new Size(92, 30),
-                BackColor = Color.FromArgb(46, 204, 113),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                Text = "Copy mpv Hotkeys",
+                Location = new Point(16, 438),
+                Size = new Size(156, 30),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
             };
-            playBtn.FlatAppearance.BorderSize = 0;
-            playBtn.Click += (s, e) => PlaySelected();
-            bottomPanel.Controls.Add(playBtn);
-
-            var hotkeysBtn = new Button { Text = "Copy mpv Hotkeys", Location = new Point(112, 32), Size = new Size(140, 30) };
             hotkeysBtn.Click += (s, e) =>
             {
-                string conf = PlayerHelper.BuildMpvInputConf(_settings);
-                Clipboard.SetText(conf);
-                MessageBox.Show("Copied exact F-key crop bindings to clipboard.\nPaste them into %APPDATA%\\mpv\\input.conf.",
+                Clipboard.SetText(PlayerHelper.BuildMpvInputConf(_settings));
+                MessageBox.Show("Copied F-key crop bindings to clipboard.\nPaste into %APPDATA%\\mpv\\input.conf.",
                     "mpv Hotkeys Copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            bottomPanel.Controls.Add(hotkeysBtn);
+            rightPanel.Controls.Add(hotkeysBtn);
 
-            var folderBtn = new Button { Text = "Open Folder", Location = new Point(260, 32), Size = new Size(105, 30) };
+            var folderBtn = new Button
+            {
+                Text = "Open Folder",
+                Location = new Point(180, 438),
+                Size = new Size(156, 30),
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+            };
             folderBtn.Click += (s, e) =>
             {
                 try
@@ -500,54 +515,117 @@ namespace ObsClipsCompanion
                 }
                 catch { }
             };
-            bottomPanel.Controls.Add(folderBtn);
+            rightPanel.Controls.Add(folderBtn);
 
-            var deleteBtn = new Button { Text = "Delete", Location = new Point(373, 32), Size = new Size(80, 30) };
+            // Left side: Crisp Details ListView + toolbar
+            var leftBottom = new Panel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(10, 6, 10, 6) };
+            var refreshBtn = new Button { Text = "Refresh", Location = new Point(10, 7), Size = new Size(88, 29) };
+            refreshBtn.Click += (s, e) => LoadClips();
+            leftBottom.Controls.Add(refreshBtn);
+
+            var deleteBtn = new Button { Text = "Delete Clip", Location = new Point(106, 7), Size = new Size(96, 29) };
             deleteBtn.Click += (s, e) => DeleteSelected();
-            bottomPanel.Controls.Add(deleteBtn);
+            leftBottom.Controls.Add(deleteBtn);
 
-            Controls.Add(_listView);
-            Controls.Add(topPanel);
-            Controls.Add(bottomPanel);
+            _listView = new ListView
+            {
+                Dock = DockStyle.Fill,
+                View = View.Details,
+                FullRowSelect = true,
+                GridLines = false,
+                MultiSelect = false,
+                HideSelection = false,
+                BackColor = Color.White
+            };
+            _listView.Columns.Add("Clip", 240);
+            _listView.Columns.Add("Date", 132);
+            _listView.Columns.Add("Size", 80);
+            _listView.SelectedIndexChanged += (s, e) => UpdatePreview();
+            _listView.DoubleClick += (s, e) => PlaySelected(null);
 
-            _viewBox.SelectedIndexChanged += (s, e) => UpdateHint();
+            var leftPanel = new Panel { Dock = DockStyle.Fill };
+            leftPanel.Controls.Add(_listView);
+            leftPanel.Controls.Add(leftBottom);
+
+            Controls.Add(leftPanel);
+            Controls.Add(rightPanel);
+
             _playerBox.SelectedIndexChanged += (s, e) => UpdateHint();
 
             UpdateHint();
             LoadClips();
         }
 
-        private void UpdateHint()
+        private void BuildWatchButtons()
         {
-            var view = _viewBox.SelectedItem as ViewOption;
-            var player = _playerBox.SelectedItem as PlayerOption;
-            if (view != null && view.Monitor != null && player != null && player.Id == "default")
+            _watchButtonsPanel.Controls.Clear();
+
+            string allText = _settings.CanvasWidth > 0
+                ? string.Format("Watch All Monitors  ({0}×{1})", _settings.CanvasWidth, _settings.CanvasHeight)
+                : "Watch All Monitors";
+            var allBtn = MakeWatchButton(allText, true);
+            allBtn.Click += (s, e) => PlaySelected(null);
+            _watchButtonsPanel.Controls.Add(allBtn);
+
+            foreach (var mon in _settings.CanvasMonitors)
             {
-                _hintLabel.ForeColor = Color.FromArgb(180, 110, 0);
-                _hintLabel.Text = "Single-monitor cropping needs mpv or VLC. Install mpv for instant F-key switching between monitors.";
+                var captured = mon;
+                string txt = string.Format("Watch {0}  ({1}×{2})", mon.Name, mon.Width, mon.Height);
+                var btn = MakeWatchButton(txt, false);
+                btn.Click += (s, e) => PlaySelected(captured);
+                _watchButtonsPanel.Controls.Add(btn);
             }
-            else if (_mpvPath == null && _vlcPath == null)
+        }
+
+        private static Button MakeWatchButton(string text, bool primary)
+        {
+            var btn = new Button
             {
-                _hintLabel.ForeColor = Color.FromArgb(180, 110, 0);
-                _hintLabel.Text = "Neither mpv nor VLC was detected. Install mpv (recommended) or VLC to watch individual monitors.";
+                Text = text,
+                Width = PreviewW - 4,
+                Height = 32,
+                Margin = new Padding(0, 0, 0, 6),
+                FlatStyle = FlatStyle.Flat,
+                TextAlign = ContentAlignment.MiddleCenter
+            };
+            if (primary)
+            {
+                btn.BackColor = Color.FromArgb(46, 204, 113);
+                btn.ForeColor = Color.White;
+                btn.FlatAppearance.BorderSize = 0;
             }
             else
             {
-                _hintLabel.ForeColor = Color.FromArgb(90, 100, 115);
-                _hintLabel.Text = "Double-click any clip to play. Use the View selector to watch all monitors or a single monitor.";
+                btn.BackColor = Color.White;
+                btn.ForeColor = Color.FromArgb(35, 42, 54);
+                btn.FlatAppearance.BorderColor = Color.FromArgb(205, 212, 222);
+            }
+            return btn;
+        }
+
+        private void UpdateHint()
+        {
+            var player = _playerBox.SelectedItem as PlayerOption;
+            if (player != null && player.Id == "default" && _mpvPath == null && _vlcPath == null)
+            {
+                _hintLabel.ForeColor = Color.FromArgb(180, 110, 0);
+                _hintLabel.Text = "Install mpv (recommended) or VLC to watch a single monitor directly.";
+            }
+            else if (player != null && player.Id == "default")
+            {
+                _hintLabel.ForeColor = Color.FromArgb(180, 110, 0);
+                _hintLabel.Text = "Default Player opens the full canvas. Pick mpv or VLC for a single monitor.";
+            }
+            else
+            {
+                _hintLabel.ForeColor = Color.FromArgb(95, 105, 120);
+                _hintLabel.Text = "Click a monitor button to open just that screen. Double-click a clip to open all monitors.";
             }
         }
 
         private void LoadClips()
         {
-            int gen = ++_loadGeneration;
             _listView.Items.Clear();
-
-            // Clear old thumbnails except index 0 (placeholder)
-            while (_thumbList.Images.Count > 1)
-                _thumbList.Images.RemoveAt(_thumbList.Images.Count - 1);
-
-            var itemsToThumb = new List<Tuple<ListViewItem, string>>();
             try
             {
                 if (!Directory.Exists(_settings.ClipsFolder)) return;
@@ -560,63 +638,68 @@ namespace ObsClipsCompanion
 
                 foreach (var f in files)
                 {
-                    var item = new ListViewItem(f.Name, 0);
+                    var item = new ListViewItem(f.Name);
                     item.SubItems.Add(f.LastWriteTime.ToString("yyyy-MM-dd  HH:mm"));
                     item.SubItems.Add(string.Format("{0:0.0} MB", f.Length / (1024.0 * 1024.0)));
                     item.Tag = f.FullName;
                     _listView.Items.Add(item);
-                    itemsToThumb.Add(Tuple.Create(item, f.FullName));
                 }
 
                 if (_listView.Items.Count > 0) _listView.Items[0].Selected = true;
+                else UpdatePreview();
             }
             catch { }
+        }
 
-            if (itemsToThumb.Count == 0) return;
+        private void UpdatePreview()
+        {
+            int gen = ++_thumbGen;
+            if (_listView.SelectedItems.Count == 0)
+            {
+                _previewTitle.Text = "Select a clip";
+                var old = _previewBox.Image;
+                _previewBox.Image = ThumbnailHelper.CreatePlaceholder(PreviewW, PreviewH);
+                if (old != null) old.Dispose();
+                return;
+            }
+
+            string path = _listView.SelectedItems[0].Tag as string;
+            _previewTitle.Text = Path.GetFileName(path);
 
             Task.Run(() =>
             {
-                foreach (var pair in itemsToThumb)
+                var bmp = ThumbnailHelper.GetVideoThumbnail(path, PreviewW, PreviewH);
+                if (gen != _thumbGen || IsDisposed)
                 {
-                    if (gen != _loadGeneration || IsDisposed) break;
-                    var bmp = ThumbnailHelper.GetVideoThumbnail(pair.Item2, ThumbW, ThumbH);
-                    if (gen != _loadGeneration || IsDisposed)
-                    {
-                        bmp.Dispose();
-                        break;
-                    }
-                    try
-                    {
-                        BeginInvoke((Action)(() =>
-                        {
-                            if (gen != _loadGeneration || IsDisposed)
-                            {
-                                bmp.Dispose();
-                                return;
-                            }
-                            string key = pair.Item2;
-                            _thumbList.Images.Add(key, bmp);
-                            pair.Item1.ImageKey = key;
-                        }));
-                    }
-                    catch
-                    {
-                        bmp.Dispose();
-                    }
+                    bmp.Dispose();
+                    return;
                 }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (gen != _thumbGen || IsDisposed)
+                        {
+                            bmp.Dispose();
+                            return;
+                        }
+                        var old = _previewBox.Image;
+                        _previewBox.Image = bmp;
+                        if (old != null) old.Dispose();
+                    }));
+                }
+                catch { bmp.Dispose(); }
             });
         }
 
-        private void PlaySelected()
+        private void PlaySelected(CanvasMonitorLayout monitor)
         {
             if (_listView.SelectedItems.Count == 0) return;
             string path = _listView.SelectedItems[0].Tag as string;
-            var view = _viewBox.SelectedItem as ViewOption;
             var player = _playerBox.SelectedItem as PlayerOption;
             if (string.IsNullOrEmpty(path) || player == null) return;
 
-            PlayerHelper.PlayClip(path, view != null ? view.Monitor : null,
-                _settings.CanvasWidth, _settings.CanvasHeight, player.Id);
+            PlayerHelper.PlayClip(path, monitor, _settings.CanvasWidth, _settings.CanvasHeight, player.Id);
         }
 
         private void DeleteSelected()

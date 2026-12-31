@@ -77,7 +77,7 @@ namespace ObsClipsInstaller
         {
             var res = MessageBox.Show(
                 "Uninstall OBS Clips Companion?\n\nYour saved clips and OBS streaming profiles will NOT be deleted.",
-                AppName + " вЂ” Uninstall",
+                AppName + " - Uninstall",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
@@ -244,7 +244,7 @@ namespace ObsClipsInstaller
         {
             _installBtn.Enabled = false;
             _statusLabel.ForeColor = Color.FromArgb(60, 70, 85);
-            _statusLabel.Text = "InstallingвЂ¦";
+            _statusLabel.Text = "Installing...";
             Application.DoEvents();
 
             try
