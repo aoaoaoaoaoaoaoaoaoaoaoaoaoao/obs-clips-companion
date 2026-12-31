@@ -464,5 +464,129 @@ namespace ObsClipsCompanion
             result.UsedTwoRows = true;
             return result;
         }
+
+        // Core Audio COM interfaces to enumerate active capture devices with exact OBS WASAPI endpoint IDs
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        private class MMDeviceEnumeratorCom { }
+
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+        private interface IMMDeviceEnumerator
+        {
+            [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+        }
+
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+        private interface IMMDeviceCollection
+        {
+            [PreserveSig] int GetCount(out int count);
+            [PreserveSig] int Item(int index, out IMMDevice device);
+        }
+
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+        private interface IMMDevice
+        {
+            [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, out IntPtr interfacePtr);
+            [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore properties);
+            [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        }
+
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+        private interface IPropertyStore
+        {
+            [PreserveSig] int GetCount(out int count);
+            [PreserveSig] int GetAt(int index, out PROPERTYKEY key);
+            [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT value);
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct PROPERTYKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        private struct PROPVARIANT
+        {
+            [FieldOffset(0)] public ushort vt;
+            [FieldOffset(8)] public IntPtr pointerValue;
+        }
+
+        [DllImport("ole32.dll")]
+        private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+        public static List<AudioDeviceInfo> DetectMicrophones()
+        {
+            return DetectAudioDevices(1, "Default Microphone", "None (No Mic)");
+        }
+
+        public static List<AudioDeviceInfo> DetectSpeakers()
+        {
+            return DetectAudioDevices(0, "Default Speakers / Output", "None (No Desktop Audio)");
+        }
+
+        // dataFlow: 0 = eRender (speakers/output), 1 = eCapture (microphones/input)
+        private static List<AudioDeviceInfo> DetectAudioDevices(int dataFlow, string defaultLabel, string noneLabel)
+        {
+            var list = new List<AudioDeviceInfo>
+            {
+                new AudioDeviceInfo { Id = "default", Name = defaultLabel },
+                new AudioDeviceInfo { Id = "none", Name = noneLabel }
+            };
+
+            try
+            {
+                var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                IMMDeviceCollection collection;
+                // DEVICE_STATE_ACTIVE = 1
+                if (enumerator.EnumAudioEndpoints(dataFlow, 1, out collection) != 0 || collection == null)
+                    return list;
+
+                int count;
+                collection.GetCount(out count);
+                // PKEY_Device_FriendlyName
+                var nameKey = new PROPERTYKEY { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 14 };
+
+                for (int i = 0; i < count; i++)
+                {
+                    IMMDevice dev = null;
+                    IPropertyStore store = null;
+                    try
+                    {
+                        if (collection.Item(i, out dev) != 0 || dev == null) continue;
+                        string id;
+                        if (dev.GetId(out id) != 0 || string.IsNullOrEmpty(id)) continue;
+
+                        string friendly = id;
+                        if (dev.OpenPropertyStore(0, out store) == 0 && store != null)
+                        {
+                            PROPVARIANT val;
+                            if (store.GetValue(ref nameKey, out val) == 0)
+                            {
+                                if (val.vt == 31 && val.pointerValue != IntPtr.Zero) // VT_LPWSTR
+                                    friendly = Marshal.PtrToStringUni(val.pointerValue) ?? id;
+                                PropVariantClear(ref val);
+                            }
+                        }
+
+                        list.Add(new AudioDeviceInfo { Id = id, Name = friendly });
+                    }
+                    finally
+                    {
+                        if (store != null) Marshal.ReleaseComObject(store);
+                        if (dev != null) Marshal.ReleaseComObject(dev);
+                    }
+                }
+
+                Marshal.ReleaseComObject(collection);
+                Marshal.ReleaseComObject(enumerator);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Failed enumerating microphones: " + ex.Message);
+            }
+
+            return list;
+        }
     }
 }

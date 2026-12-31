@@ -44,6 +44,8 @@ namespace ObsClipsCompanion
         public string TrayIconColor { get; set; } // "Green" or "Red"
         public string ObsExePath { get; set; }    // Optional override for custom/portable OBS
         public string RecordingFormat { get; set; } // "hybrid_mp4", "mkv", "mp4", "mov"
+        public string MicDeviceId { get; set; }   // "default", "none", or WASAPI endpoint ID
+        public string DesktopAudioDeviceId { get; set; } // "default", "none", or WASAPI endpoint ID
 
         public CompanionSettings()
         {
@@ -61,6 +63,8 @@ namespace ObsClipsCompanion
             TrayIconColor = "Green";
             ObsExePath = "";
             RecordingFormat = "hybrid_mp4";
+            MicDeviceId = "default";
+            DesktopAudioDeviceId = "default";
         }
 
         public static string DataDir
@@ -113,6 +117,8 @@ namespace ObsClipsCompanion
                         if (s.ObsExePath == null) s.ObsExePath = "";
                         if (s.RecordingFormat != "hybrid_mp4" && s.RecordingFormat != "mkv" && s.RecordingFormat != "mp4" && s.RecordingFormat != "mov")
                             s.RecordingFormat = "hybrid_mp4";
+                        if (string.IsNullOrEmpty(s.MicDeviceId)) s.MicDeviceId = "default";
+                        if (string.IsNullOrEmpty(s.DesktopAudioDeviceId)) s.DesktopAudioDeviceId = "default";
                         result = s;
                     }
                 }
@@ -140,6 +146,14 @@ namespace ObsClipsCompanion
                 AppLog.Error("Failed to save settings to " + SettingsPath, ex);
             }
         }
+    }
+
+    public class AudioDeviceInfo
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+
+        public override string ToString() { return Name; }
     }
 
     public class GpuInfo

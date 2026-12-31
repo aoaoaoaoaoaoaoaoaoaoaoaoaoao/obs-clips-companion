@@ -90,6 +90,45 @@ namespace ObsClipsCompanion
                     }
                 }
 
+                string sceneFile = Path.Combine(ObsAppData, @"basic\scenes\Clips.json");
+                if (File.Exists(sceneFile))
+                {
+                    var js = new JavaScriptSerializer();
+                    var doc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(sceneFile));
+                    if (doc != null && doc.ContainsKey("DesktopAudioDevice1"))
+                    {
+                        var desk = doc["DesktopAudioDevice1"] as Dictionary<string, object>;
+                        if (desk != null)
+                        {
+                            bool muted = desk.ContainsKey("muted") && Convert.ToBoolean(desk["muted"]);
+                            if (muted)
+                                settings.DesktopAudioDeviceId = "none";
+                            else if (desk.ContainsKey("settings"))
+                            {
+                                var st = desk["settings"] as Dictionary<string, object>;
+                                if (st != null && st.ContainsKey("device_id") && st["device_id"] != null)
+                                    settings.DesktopAudioDeviceId = st["device_id"].ToString();
+                            }
+                        }
+                    }
+                    if (doc != null && doc.ContainsKey("AuxAudioDevice1"))
+                    {
+                        var aux = doc["AuxAudioDevice1"] as Dictionary<string, object>;
+                        if (aux != null)
+                        {
+                            bool muted = aux.ContainsKey("muted") && Convert.ToBoolean(aux["muted"]);
+                            if (muted)
+                                settings.MicDeviceId = "none";
+                            else if (aux.ContainsKey("settings"))
+                            {
+                                var st = aux["settings"] as Dictionary<string, object>;
+                                if (st != null && st.ContainsKey("device_id") && st["device_id"] != null)
+                                    settings.MicDeviceId = st["device_id"].ToString();
+                            }
+                        }
+                    }
+                }
+
                 PlayerHelper.EnsureCanvasLayoutLoaded(settings);
                 if (settings.CanvasMonitors != null && settings.CanvasMonitors.Count > 0)
                     settings.SelectedMonitorIds = settings.CanvasMonitors.Select(m => m.HardwareId).ToList();
@@ -247,27 +286,15 @@ RecRBPrefix=Clip
 
             File.WriteAllText(Path.Combine(profileDir, "service.json"), "{\"type\":\"rtmp_custom\",\"settings\":{\"server\":\"\",\"key\":\"\"}}", new UTF8Encoding(false));
 
-            string existingMicId = "default";
+            string existingMicId = !string.IsNullOrEmpty(settings.MicDeviceId) ? settings.MicDeviceId : "default";
+            bool micMuted = existingMicId.Equals("none", StringComparison.OrdinalIgnoreCase);
+            string obsMicId = micMuted ? "default" : existingMicId;
+
+            string existingDesktopId = !string.IsNullOrEmpty(settings.DesktopAudioDeviceId) ? settings.DesktopAudioDeviceId : "default";
+            bool desktopMuted = existingDesktopId.Equals("none", StringComparison.OrdinalIgnoreCase);
+            string obsDesktopId = desktopMuted ? "default" : existingDesktopId;
             string existingSceneFile = Path.Combine(scenesDir, "Clips.json");
             var js = new JavaScriptSerializer();
-            try
-            {
-                if (File.Exists(existingSceneFile))
-                {
-                    var old = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(existingSceneFile));
-                    if (old != null && old.ContainsKey("AuxAudioDevice1"))
-                    {
-                        var aux = old["AuxAudioDevice1"] as Dictionary<string, object>;
-                        if (aux != null && aux.ContainsKey("settings"))
-                        {
-                            var st = aux["settings"] as Dictionary<string, object>;
-                            if (st != null && st.ContainsKey("device_id") && st["device_id"] != null)
-                                existingMicId = st["device_id"].ToString();
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) { AppLog.Warn("Could not reuse existing mic device_id: " + ex.Message); }
 
             var sources = new List<Dictionary<string, object>>();
             var items = new List<Dictionary<string, object>>();
@@ -362,9 +389,9 @@ RecRBPrefix=Clip
                     {
                         { "prev_ver", 537001986 }, { "name", "Desktop Audio" }, { "uuid", Guid.NewGuid().ToString() },
                         { "id", "wasapi_output_capture" }, { "versioned_id", "wasapi_output_capture" },
-                        { "settings", new Dictionary<string, object> { { "device_id", "default" } } },
+                        { "settings", new Dictionary<string, object> { { "device_id", obsDesktopId } } },
                         { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
-                        { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                        { "enabled", !desktopMuted }, { "muted", desktopMuted }, { "monitoring_type", 0 },
                         { "private_settings", new Dictionary<string, object>() }
                     }
                 },
@@ -372,9 +399,9 @@ RecRBPrefix=Clip
                     {
                         { "prev_ver", 537001986 }, { "name", "Mic/Aux" }, { "uuid", Guid.NewGuid().ToString() },
                         { "id", "wasapi_input_capture" }, { "versioned_id", "wasapi_input_capture" },
-                        { "settings", new Dictionary<string, object> { { "device_id", existingMicId } } },
+                        { "settings", new Dictionary<string, object> { { "device_id", obsMicId } } },
                         { "mixers", 255 }, { "sync", 0 }, { "flags", 0 }, { "volume", 1.0 }, { "balance", 0.5 },
-                        { "enabled", true }, { "muted", false }, { "monitoring_type", 0 },
+                        { "enabled", !micMuted }, { "muted", micMuted }, { "monitoring_type", 0 },
                         { "private_settings", new Dictionary<string, object>() }
                     }
                 },

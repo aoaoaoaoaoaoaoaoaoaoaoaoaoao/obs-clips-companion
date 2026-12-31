@@ -12,6 +12,8 @@ namespace ObsClipsCompanion
     {
         private readonly GpuInfo _gpu;
         private readonly List<MonitorInfo> _monitors;
+        private readonly List<AudioDeviceInfo> _mics;
+        private readonly List<AudioDeviceInfo> _speakers;
         private readonly CompanionSettings _settings;
 
         private readonly ComboBox _codecBox;
@@ -23,6 +25,8 @@ namespace ObsClipsCompanion
         private readonly CheckBox _startupChk;
         private readonly ComboBox _trayColorBox;
         private readonly ComboBox _formatBox;
+        private readonly ComboBox _micBox;
+        private readonly ComboBox _speakerBox;
         private readonly Label _canvasInfoLabel;
         private readonly Label _impactLabel;
         private readonly Label _warningLabel;
@@ -43,6 +47,8 @@ namespace ObsClipsCompanion
             _settings = currentSettings ?? new CompanionSettings();
             _gpu = HardwareDetector.DetectGpu();
             _monitors = HardwareDetector.DetectMonitors();
+            _mics = HardwareDetector.DetectMicrophones();
+            _speakers = HardwareDetector.DetectSpeakers();
 
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9.5f);
@@ -51,7 +57,7 @@ namespace ObsClipsCompanion
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(558, 570);
+            ClientSize = new Size(558, 642);
             BackColor = Color.FromArgb(248, 249, 251);
 
             int y = 16;
@@ -196,6 +202,42 @@ namespace ObsClipsCompanion
             };
             Controls.Add(browseBtn);
             y += 34;
+
+            Controls.Add(new Label { Text = "Speakers:", Location = new Point(22, y + 3), AutoSize = true });
+            _speakerBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(115, y),
+                Size = new Size(420, 26)
+            };
+            int spkIdx = 0;
+            for (int i = 0; i < _speakers.Count; i++)
+            {
+                _speakerBox.Items.Add(_speakers[i]);
+                if (string.Equals(_speakers[i].Id, _settings.DesktopAudioDeviceId, StringComparison.OrdinalIgnoreCase))
+                    spkIdx = i;
+            }
+            if (_speakerBox.Items.Count > 0) _speakerBox.SelectedIndex = spkIdx;
+            Controls.Add(_speakerBox);
+            y += 34;
+
+            Controls.Add(new Label { Text = "Microphone:", Location = new Point(22, y + 3), AutoSize = true });
+            _micBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(115, y),
+                Size = new Size(420, 26)
+            };
+            int micIdx = 0;
+            for (int i = 0; i < _mics.Count; i++)
+            {
+                _micBox.Items.Add(_mics[i]);
+                if (string.Equals(_mics[i].Id, _settings.MicDeviceId, StringComparison.OrdinalIgnoreCase))
+                    micIdx = i;
+            }
+            if (_micBox.Items.Count > 0) _micBox.SelectedIndex = micIdx;
+            Controls.Add(_micBox);
+            y += 36;
 
             _startupChk = new CheckBox
             {
@@ -394,6 +436,10 @@ namespace ObsClipsCompanion
             _settings.ClipsFolder = _folderBox.Text.Trim();
             _settings.SelectedMonitorIds = sel.Select(m => m.HardwareId).ToList();
             _settings.TrayIconColor = _trayColorBox.SelectedItem.ToString();
+            var selectedMic = _micBox.SelectedItem as AudioDeviceInfo;
+            _settings.MicDeviceId = selectedMic != null ? selectedMic.Id : "default";
+            var selectedSpk = _speakerBox.SelectedItem as AudioDeviceInfo;
+            _settings.DesktopAudioDeviceId = selectedSpk != null ? selectedSpk.Id : "default";
             switch (_formatBox.SelectedIndex)
             {
                 case 1: _settings.RecordingFormat = "mkv"; break;
