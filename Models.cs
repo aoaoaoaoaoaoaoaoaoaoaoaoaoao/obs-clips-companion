@@ -46,6 +46,7 @@ namespace ObsClipsCompanion
         public string RecordingFormat { get; set; } // "hybrid_mp4", "mkv", "mp4", "mov"
         public string MicDeviceId { get; set; }   // "default", "none", or WASAPI endpoint ID
         public string DesktopAudioDeviceId { get; set; } // "default", "none", or WASAPI endpoint ID
+        public bool AllowPcSleep { get; set; }
 
         public CompanionSettings()
         {
@@ -65,6 +66,7 @@ namespace ObsClipsCompanion
             RecordingFormat = "hybrid_mp4";
             MicDeviceId = "default";
             DesktopAudioDeviceId = "default";
+            AllowPcSleep = false;
         }
 
         public static string DataDir

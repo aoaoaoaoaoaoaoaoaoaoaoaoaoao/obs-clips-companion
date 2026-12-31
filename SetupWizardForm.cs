@@ -22,6 +22,7 @@ namespace ObsClipsCompanion
         private readonly CheckedListBox _monitorList;
         private readonly TextBox _folderBox;
         private readonly CheckBox _startupChk;
+        private readonly CheckBox _allowSleepChk;
         private readonly ComboBox _trayColorBox;
         private readonly ComboBox _formatBox;
         private readonly ComboBox _micBox;
@@ -57,7 +58,7 @@ namespace ObsClipsCompanion
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(558, 642);
+            ClientSize = new Size(558, 692);
             BackColor = Color.FromArgb(248, 249, 251);
 
             int y = 16;
@@ -263,7 +264,28 @@ namespace ObsClipsCompanion
             _trayColorBox.Items.AddRange(new object[] { "Green", "Red" });
             _trayColorBox.SelectedItem = _settings.TrayIconColor == "Red" ? "Red" : "Green";
             Controls.Add(_trayColorBox);
-            y += 32;
+            y += 28;
+
+            _allowSleepChk = new CheckBox
+            {
+                Text = "Allow PC to sleep while recording (global OBS override)",
+                Checked = _settings.AllowPcSleep,
+                Location = new Point(22, y),
+                AutoSize = true
+            };
+            Controls.Add(_allowSleepChk);
+            y += 22;
+
+            var sleepHint = new Label
+            {
+                Text = "Changing this will open a Windows admin prompt (UAC). Applies to all OBS modes.",
+                ForeColor = Color.FromArgb(105, 115, 130),
+                Font = new Font("Segoe UI", 8.5f),
+                Location = new Point(42, y),
+                AutoSize = true
+            };
+            Controls.Add(sleepHint);
+            y += 26;
 
             var infoBox = new GroupBox
             {
@@ -462,8 +484,57 @@ namespace ObsClipsCompanion
             int ramCapMb;
             ObsConfigWriter.ApplySettings(_settings, _gpu, canvas, out ramCapMb);
             ApplyStartupToggle(_startupChk.Checked);
+
+            bool wantSleep = _allowSleepChk.Checked;
+            if (wantSleep != _settings.AllowPcSleep)
+            {
+                if (ApplySleepOverride(wantSleep))
+                {
+                    _settings.AllowPcSleep = wantSleep;
+                    _settings.Save();
+                }
+            }
+
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        private static bool ApplySleepOverride(bool allow)
+        {
+            string args = allow
+                ? "/requestsoverride PROCESS obs64.exe DISPLAY SYSTEM"
+                : "/requestsoverride PROCESS obs64.exe";
+
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo("powercfg.exe", args)
+                {
+                    Verb = "runas",
+                    UseShellExecute = true,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                var proc = System.Diagnostics.Process.Start(psi);
+                if (proc != null)
+                {
+                    proc.WaitForExit(10000);
+                    if (proc.ExitCode == 0)
+                    {
+                        AppLog.Info("Updated Windows sleep override for obs64.exe: allow=" + allow);
+                        return true;
+                    }
+                    AppLog.Warn("powercfg exited with code " + proc.ExitCode);
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                // User cancelled UAC prompt (error 1223) or elevation failed
+                AppLog.Warn("Sleep override skipped/cancelled: " + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Failed updating sleep override", ex);
+            }
+            return false;
         }
 
         private static void ApplyStartupToggle(bool enable)

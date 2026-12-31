@@ -98,6 +98,8 @@ namespace ObsClipsCompanion
         private string _lastWsError = null;
         private int _reqCounter = 1;
         private int _launchedObsPid = 0;
+        private DateTime? _bufferStartedUtc = null;
+        private readonly System.Windows.Forms.Timer _tooltipTimer;
 
         public CompanionContext(CompanionSettings settings)
         {
@@ -126,6 +128,7 @@ namespace ObsClipsCompanion
             };
 
             var menu = new ContextMenuStrip();
+            menu.Opening += (s, e) => RefreshBufferingStatusText();
             menu.Items.Add(_statusItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_saveItem);
@@ -150,6 +153,12 @@ namespace ObsClipsCompanion
             _trayIcon.DoubleClick += (s, e) => SaveReplayAsync();
 
             _hotkeyWindow = new HotkeyWindow(OnHotkeyPressed);
+            _tooltipTimer = new System.Windows.Forms.Timer { Interval = 5000 };
+            _tooltipTimer.Tick += (s, e) =>
+            {
+                if (_connected && _buffering) RefreshBufferingStatusText();
+            };
+            _tooltipTimer.Start();
             LoadLastClip();
             if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S))
             {
@@ -420,6 +429,7 @@ namespace ObsClipsCompanion
 
                 _connected = false;
                 _buffering = false;
+                _bufferStartedUtc = null;
                 _ws = null;
 
                 string status = failCount >= 3 && !string.IsNullOrEmpty(_lastWsError)
@@ -434,7 +444,33 @@ namespace ObsClipsCompanion
 
         private string FormatBufferingStatus()
         {
-            return string.Format("Buffering ({0} min, {1} fps)", _settings.BufferMinutes, _settings.Fps);
+            int targetSec = Math.Max(1, _settings.BufferMinutes) * 60;
+            if (!_bufferStartedUtc.HasValue)
+                return string.Format("Buffering ({0} min, {1} fps)", _settings.BufferMinutes, _settings.Fps);
+
+            int elapsedSec = Math.Max(0, (int)(DateTime.UtcNow - _bufferStartedUtc.Value).TotalSeconds);
+            if (elapsedSec >= targetSec)
+                return string.Format("Buffering ({0} full, {1} fps)", FormatDuration(targetSec), _settings.Fps);
+
+            return string.Format("Buffering ({0} / {1}, {2} fps)", FormatDuration(elapsedSec), FormatDuration(targetSec), _settings.Fps);
+        }
+
+        private static string FormatDuration(int totalSeconds)
+        {
+            int m = totalSeconds / 60;
+            int s = totalSeconds % 60;
+            if (m <= 0) return s + "s";
+            if (s == 0) return m + "m";
+            return string.Format("{0}m {1:D2}s", m, s);
+        }
+
+        private void RefreshBufferingStatusText()
+        {
+            if (!_connected || !_buffering) return;
+            string status = FormatBufferingStatus();
+            _statusItem.Text = "Status: " + status;
+            string tip = "OBS Clips: " + status;
+            _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
         private async Task HandleMessage(string raw, string password, CancellationToken ct)
@@ -487,7 +523,10 @@ namespace ObsClipsCompanion
                     var rd = d["responseData"] as Dictionary<string, object>;
                     if (rd != null && rd.ContainsKey("outputActive"))
                     {
-                        _buffering = Convert.ToBoolean(rd["outputActive"]);
+                        bool active = Convert.ToBoolean(rd["outputActive"]);
+                        if (active && !_bufferStartedUtc.HasValue) _bufferStartedUtc = DateTime.UtcNow;
+                        else if (!active) _bufferStartedUtc = null;
+                        _buffering = active;
                         UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                     }
                 }
@@ -499,7 +538,10 @@ namespace ObsClipsCompanion
 
                 if (eventType == "ReplayBufferStateChanged" && ed != null && ed.ContainsKey("outputActive"))
                 {
-                    _buffering = Convert.ToBoolean(ed["outputActive"]);
+                    bool active = Convert.ToBoolean(ed["outputActive"]);
+                    if (active && !_bufferStartedUtc.HasValue) _bufferStartedUtc = DateTime.UtcNow;
+                    else if (!active) _bufferStartedUtc = null;
+                    _buffering = active;
                     UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                 }
                 else if (eventType == "ReplayBufferSaved" && ed != null && ed.ContainsKey("savedReplayPath"))
@@ -694,6 +736,8 @@ namespace ObsClipsCompanion
         {
             try { UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID); } catch { }
             _cts.Cancel();
+            _tooltipTimer.Stop();
+            _tooltipTimer.Dispose();
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _iconBufferingGreen.Dispose();
