@@ -18,6 +18,7 @@ if (-not (Test-Path $csc)) {
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `
     /r:System.Web.Extensions.dll `
+    /r:Microsoft.CSharp.dll `
     (Join-Path $dir "SetupWizard.cs") `
     (Join-Path $dir "ClipsCompanion.cs")
 

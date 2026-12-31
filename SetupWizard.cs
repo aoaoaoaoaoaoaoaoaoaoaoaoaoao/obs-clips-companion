@@ -847,10 +847,21 @@ RecRBPrefix=Clip
         private readonly NumericUpDown _bufferMinutesBox;
         private readonly CheckedListBox _monitorList;
         private readonly TextBox _folderBox;
+        private readonly CheckBox _startupChk;
         private readonly Label _canvasInfoLabel;
         private readonly Label _impactLabel;
         private readonly Label _warningLabel;
         private readonly Button _applyButton;
+
+        private static string StartupShortcutPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                    "OBS Clips Companion.lnk");
+            }
+        }
 
         public SetupWizardForm(CompanionSettings currentSettings, bool isFirstRun)
         {
@@ -863,7 +874,7 @@ RecRBPrefix=Clip
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(560, 560);
+            ClientSize = new Size(560, 588);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
@@ -1000,7 +1011,17 @@ RecRBPrefix=Clip
                 }
             };
             Controls.Add(browseBtn);
-            y += 40;
+            y += 34;
+
+            _startupChk = new CheckBox
+            {
+                Text = "Start automatically with Windows",
+                Checked = File.Exists(StartupShortcutPath),
+                Location = new Point(22, y),
+                AutoSize = true
+            };
+            Controls.Add(_startupChk);
+            y += 32;
 
             // Summary / Estimate Box
             var infoBox = new GroupBox
@@ -1179,8 +1200,38 @@ RecRBPrefix=Clip
 
             int ramCapMb;
             ObsConfigWriter.ApplySettings(_settings, _gpu, canvas, out ramCapMb);
+            ApplyStartupToggle(_startupChk.Checked);
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        private static void ApplyStartupToggle(bool enable)
+        {
+            string lnkPath = StartupShortcutPath;
+            try
+            {
+                if (enable)
+                {
+                    string exePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ClipsCompanion.exe");
+                    if (!File.Exists(exePath)) return;
+                    Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                    if (shellType == null) return;
+                    dynamic shell = Activator.CreateInstance(shellType);
+                    dynamic sc = shell.CreateShortcut(lnkPath);
+                    sc.TargetPath = exePath;
+                    sc.WorkingDirectory = Path.GetDirectoryName(exePath);
+                    sc.IconLocation = exePath + ",0";
+                    sc.Description = "Instant replay clipping companion for OBS Studio";
+                    sc.Save();
+                    Marshal.ReleaseComObject(sc);
+                    Marshal.ReleaseComObject(shell);
+                }
+                else if (File.Exists(lnkPath))
+                {
+                    File.Delete(lnkPath);
+                }
+            }
+            catch { }
         }
     }
 }
