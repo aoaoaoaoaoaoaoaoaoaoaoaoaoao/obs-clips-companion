@@ -26,7 +26,14 @@ Lightweight standalone Windows system-tray companion for instant replay clipping
 * `app.ico` — Multi-resolution transparent replay + record-dot icon
 * `companion_settings.json` — Persisted settings & remembered previous OBS profile
 
-## Rebuild
+## Quick Start (No Building Needed)
+1. Download **`ClipsCompanion.exe`** (or **`OBS-Clips-Companion-v1.0.0-portable.zip`**) from the [Releases](https://github.com/aoaoaoaoaoaoaoaoaoaoaoaoaoao/obs-clips-companion/releases) page.
+2. Make sure **OBS Studio** is installed (Windows 10/11 already includes `.NET Framework 4.x`).
+3. Run `ClipsCompanion.exe` — the First-Time Setup Wizard will detect your GPU and monitors, create a separate `Clips` profile and scene collection in OBS, and start buffering in the system tray.
+
+*(Optional: drop a shortcut to `ClipsCompanion.exe` into `shell:startup` to start it with Windows.)*
+
+## Build from Source
 ```powershell
 .\build.ps1
 ```
