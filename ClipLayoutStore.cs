@@ -18,23 +18,40 @@ namespace ObsClipsCompanion
             get { return Path.Combine(CompanionSettings.DataDir, "clips_layouts.json"); }
         }
 
+        private static string NormalizePath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            try { return Path.GetFullPath(path.Replace('/', '\\')); }
+            catch { return path.Replace('/', '\\'); }
+        }
+
         private static Dictionary<string, SavedClipLayout> LoadRaw()
         {
             var js = new JavaScriptSerializer();
+            var normalized = new Dictionary<string, SavedClipLayout>(StringComparer.OrdinalIgnoreCase);
             try
             {
                 if (File.Exists(StorePath))
                 {
                     var dict = js.Deserialize<Dictionary<string, SavedClipLayout>>(File.ReadAllText(StorePath));
                     if (dict != null)
-                        return new Dictionary<string, SavedClipLayout>(dict, StringComparer.OrdinalIgnoreCase);
+                    {
+                        foreach (var kv in dict)
+                        {
+                            // Normalize OBS forward-slash paths (Q:/...) to Windows backslash paths (Q:\...)
+                            // so DirectoryInfo.GetFiles() lookups always match!
+                            string key = NormalizePath(kv.Key);
+                            if (!string.IsNullOrEmpty(key) && kv.Value != null)
+                                normalized[key] = kv.Value;
+                        }
+                    }
                 }
             }
             catch (Exception ex)
             {
                 AppLog.Error("Failed reading clips_layouts.json", ex);
             }
-            return new Dictionary<string, SavedClipLayout>(StringComparer.OrdinalIgnoreCase);
+            return normalized;
         }
 
         private static void SaveRaw(Dictionary<string, SavedClipLayout> dict)
@@ -59,7 +76,7 @@ namespace ObsClipsCompanion
 
             var dict = LoadRaw();
             PruneMissing(dict);
-            dict[clipPath] = new SavedClipLayout
+            dict[NormalizePath(clipPath)] = new SavedClipLayout
             {
                 CanvasWidth = settings.CanvasWidth,
                 CanvasHeight = settings.CanvasHeight,
@@ -82,7 +99,7 @@ namespace ObsClipsCompanion
             {
                 var dict = LoadRaw();
                 SavedClipLayout found;
-                if (dict.TryGetValue(clipPath, out found) && found != null && found.Monitors != null && found.Monitors.Count > 0)
+                if (dict.TryGetValue(NormalizePath(clipPath), out found) && found != null && found.Monitors != null && found.Monitors.Count > 0)
                     return found;
             }
 
@@ -99,7 +116,7 @@ namespace ObsClipsCompanion
         {
             if (string.IsNullOrEmpty(clipPath)) return;
             var dict = LoadRaw();
-            bool removed = dict.Remove(clipPath);
+            bool removed = dict.Remove(NormalizePath(clipPath));
             int pruned = PruneMissing(dict);
             if (removed || pruned > 0) SaveRaw(dict);
         }

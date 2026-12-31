@@ -100,7 +100,7 @@ namespace ObsClipsCompanion
             _watchButtonsPanel = new FlowLayoutPanel
             {
                 Location = new Point(16, 262),
-                Size = new Size(PreviewW, 130),
+                Size = new Size(PreviewW, 158),
                 FlowDirection = FlowDirection.TopDown,
                 WrapContents = false,
                 AutoScroll = true
@@ -116,7 +116,7 @@ namespace ObsClipsCompanion
 
             _hintLabel = new Label
             {
-                Location = new Point(16, 398),
+                Location = new Point(16, 424),
                 Size = new Size(PreviewW, 34),
                 Font = new Font("Segoe UI", 8.25f),
                 ForeColor = Color.FromArgb(95, 105, 120)
@@ -137,7 +137,15 @@ namespace ObsClipsCompanion
             };
             hotkeysBtn.Click += (s, e) =>
             {
-                Clipboard.SetText(PlayerHelper.BuildMpvInputConf(_settings));
+                var layoutSettings = new CompanionSettings
+                {
+                    CanvasWidth = _activeLayout != null && _activeLayout.CanvasWidth > 0 ? _activeLayout.CanvasWidth : _settings.CanvasWidth,
+                    CanvasHeight = _activeLayout != null && _activeLayout.CanvasHeight > 0 ? _activeLayout.CanvasHeight : _settings.CanvasHeight,
+                    CanvasMonitors = _activeLayout != null && _activeLayout.Monitors != null && _activeLayout.Monitors.Count > 0
+                        ? _activeLayout.Monitors
+                        : _settings.CanvasMonitors
+                };
+                Clipboard.SetText(PlayerHelper.BuildMpvInputConf(layoutSettings));
                 MessageBox.Show("Copied F-key crop bindings to clipboard.\nPaste into %APPDATA%\\mpv\\input.conf.",
                     "mpv Hotkeys Copied", MessageBoxButtons.OK, MessageBoxIcon.Information);
             };

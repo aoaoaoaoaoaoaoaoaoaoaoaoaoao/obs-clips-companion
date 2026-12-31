@@ -14,7 +14,7 @@ namespace ObsClipsInstaller
     static class Program
     {
         public const string AppName = "OBS Clips Companion";
-        public const string AppVersion = "1.5.1";
+        public const string AppVersion = "1.5.2";
         public const string ExeName = "ClipsCompanion.exe";
         public const string UninstExeName = "Uninstall.exe";
         public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OBSClipsCompanion";
