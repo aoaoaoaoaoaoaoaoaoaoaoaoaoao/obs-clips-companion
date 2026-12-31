@@ -442,6 +442,21 @@ namespace ObsClipsCompanion
             }
         }
 
+        private DateTime? GetRunningClipsObsStartUtc()
+        {
+            try
+            {
+                var pids = HardwareDetector.FindClipsObsPids(_launchedObsPid);
+                if (pids.Count > 0)
+                {
+                    using (var p = Process.GetProcessById(pids[0]))
+                        return p.StartTime.ToUniversalTime();
+                }
+            }
+            catch (Exception ex) { AppLog.Warn("Could not read OBS start time: " + ex.Message); }
+            return null;
+        }
+
         private string FormatBufferingStatus()
         {
             int targetSec = Math.Max(1, _settings.BufferMinutes) * 60;
@@ -524,8 +539,10 @@ namespace ObsClipsCompanion
                     if (rd != null && rd.ContainsKey("outputActive"))
                     {
                         bool active = Convert.ToBoolean(rd["outputActive"]);
-                        if (active && !_bufferStartedUtc.HasValue) _bufferStartedUtc = DateTime.UtcNow;
-                        else if (!active) _bufferStartedUtc = null;
+                        if (active && !_bufferStartedUtc.HasValue)
+                            _bufferStartedUtc = GetRunningClipsObsStartUtc() ?? DateTime.UtcNow;
+                        else if (!active)
+                            _bufferStartedUtc = null;
                         _buffering = active;
                         UpdateUi(_buffering ? FormatBufferingStatus() : "Buffer Stopped", true, _buffering);
                     }
