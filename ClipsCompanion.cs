@@ -259,6 +259,10 @@ namespace ObsClipsCompanion
                 {
                     using (var stopCts = new CancellationTokenSource(1000))
                         await SendRequest("StopReplayBuffer", null, stopCts.Token).ConfigureAwait(false);
+
+                    // Wait for OBS to actually finish stopping the Replay Buffer so it doesn't show "Active Outputs" dialog on exit
+                    for (int i = 0; i < 50 && _buffering && _connected; i++)
+                        await Task.Delay(50).ConfigureAwait(false);
                 }
                 catch (Exception ex) { AppLog.Warn("StopReplayBuffer before exit failed: " + ex.Message); }
             }
