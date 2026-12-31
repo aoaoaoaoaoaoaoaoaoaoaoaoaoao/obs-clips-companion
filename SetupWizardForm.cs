@@ -60,6 +60,7 @@ namespace ObsClipsCompanion
             MinimizeBox = false;
             ClientSize = new Size(558, 692);
             BackColor = Color.FromArgb(248, 249, 251);
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             int y = 16;
 

@@ -49,6 +49,7 @@ namespace ObsClipsCompanion
             Size = new Size(860, 520);
             MinimumSize = new Size(760, 440);
             BackColor = Color.FromArgb(248, 249, 251);
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             var rightPanel = new Panel
             {

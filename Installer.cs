@@ -167,6 +167,7 @@ namespace ObsClipsInstaller
             MinimizeBox = false;
             ClientSize = new Size(470, 316);
             BackColor = Color.FromArgb(248, 249, 251);
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             var title = new Label
             {
