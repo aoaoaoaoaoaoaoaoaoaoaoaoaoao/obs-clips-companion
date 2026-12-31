@@ -42,9 +42,16 @@ namespace ObsClipsCompanion
             }
         }
 
-        public SetupWizardForm(CompanionSettings currentSettings, bool isFirstRun)
+        public PackedCanvas PendingCanvas { get; private set; }
+        public GpuInfo DetectedGpu { get { return _gpu; } }
+        public bool WantsSleepOverride { get { return _allowSleepChk.Checked; } }
+        public bool WantsStartup { get { return _startupChk.Checked; } }
+        private readonly bool _deferWrite;
+
+        public SetupWizardForm(CompanionSettings currentSettings, bool isFirstRun, bool deferWrite = false)
         {
             _settings = currentSettings ?? new CompanionSettings();
+            _deferWrite = deferWrite;
             _gpu = HardwareDetector.DetectGpu();
             _monitors = HardwareDetector.DetectMonitors();
             _mics = HardwareDetector.DetectMicrophones();
@@ -382,7 +389,9 @@ namespace ObsClipsCompanion
             int totalLowMb = obsBaseMb + bufLowMb;
             int totalHighMb = obsBaseMb + bufHighMb;
 
-            string rowNote = canvas.UsedTwoRows ? " (2-row grid)" : " (side-by-side)";
+            string rowNote = canvas.UsedTwoRows
+                ? string.Format(" (stacked — row was {0}px wide)", sel.Sum(m => m.Width))
+                : " (side-by-side)";
             _canvasInfoLabel.Text = string.Format("Canvas: {0}×{1}{2}   |   Codec limit: {3}×{4}",
                 canvas.Width, canvas.Height, rowNote, codec.MaxWidth, codec.MaxHeight);
 
@@ -482,22 +491,39 @@ namespace ObsClipsCompanion
                 Height = pm.Monitor.Height
             }).ToList();
 
-            int ramCapMb;
-            ObsConfigWriter.ApplySettings(_settings, _gpu, canvas, out ramCapMb);
-            ApplyStartupToggle(_startupChk.Checked);
-
-            bool wantSleep = _allowSleepChk.Checked;
-            if (wantSleep != _settings.AllowPcSleep)
+            PendingCanvas = canvas;
+            if (!_deferWrite)
             {
-                if (ApplySleepOverride(wantSleep))
+                int ramCapMb;
+                ObsConfigWriter.ApplySettings(_settings, _gpu, canvas, out ramCapMb);
+                ApplyStartupToggle(_startupChk.Checked);
+
+                bool wantSleep = _allowSleepChk.Checked;
+                if (wantSleep != _settings.AllowPcSleep)
                 {
-                    _settings.AllowPcSleep = wantSleep;
-                    _settings.Save();
+                    if (ApplySleepOverride(wantSleep))
+                    {
+                        _settings.AllowPcSleep = wantSleep;
+                        _settings.Save();
+                    }
                 }
             }
 
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        public static void ApplyDeferredExtras(CompanionSettings settings, bool wantStartup, bool wantSleep)
+        {
+            ApplyStartupToggle(wantStartup);
+            if (wantSleep != settings.AllowPcSleep)
+            {
+                if (ApplySleepOverride(wantSleep))
+                {
+                    settings.AllowPcSleep = wantSleep;
+                    settings.Save();
+                }
+            }
         }
 
         private static bool ApplySleepOverride(bool allow)

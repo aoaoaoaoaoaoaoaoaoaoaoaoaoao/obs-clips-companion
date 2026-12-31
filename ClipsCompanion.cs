@@ -294,11 +294,21 @@ namespace ObsClipsCompanion
         {
             if (_dialogOpen) return;
             _dialogOpen = true;
+            PackedCanvas pendingCanvas = null;
+            GpuInfo detectedGpu = null;
+            bool wantStartup = false;
+            bool wantSleep = false;
             try
             {
-                using (var dlg = new SetupWizardForm(_settings, false))
+                // deferWrite=true so we stop OBS FIRST before writing basic.ini / Clips.json
+                // (prevents OBS from overwriting our new Clips.json with its old in-memory scene on exit!)
+                using (var dlg = new SetupWizardForm(_settings, false, true))
                 {
                     if (dlg.ShowDialog() != DialogResult.OK) return;
+                    pendingCanvas = dlg.PendingCanvas;
+                    detectedGpu = dlg.DetectedGpu;
+                    wantStartup = dlg.WantsStartup;
+                    wantSleep = dlg.WantsSleepOverride;
                 }
             }
             finally
@@ -310,6 +320,12 @@ namespace ObsClipsCompanion
             Task.Run(async () =>
             {
                 await StopObsGracefullyAsync().ConfigureAwait(false);
+                if (pendingCanvas != null && detectedGpu != null)
+                {
+                    int ramCapMb;
+                    ObsConfigWriter.ApplySettings(_settings, detectedGpu, pendingCanvas, out ramCapMb);
+                    SetupWizardForm.ApplyDeferredExtras(_settings, wantStartup, wantSleep);
+                }
                 EnsureObsRunning();
             });
             ShowBalloon("Settings Applied", "OBS Clips restarted with your new settings.", ToolTipIcon.Info);
