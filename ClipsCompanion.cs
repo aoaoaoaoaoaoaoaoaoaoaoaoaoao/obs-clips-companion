@@ -57,7 +57,7 @@ namespace ObsClipsCompanion
         private const string ObsWorkDir = @"C:\Program Files\obs-studio\bin\64bit";
         private const string ObsProfile = "Clips";
         private const string ObsCollection = "Clips";
-        private static readonly string LastClipStateFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "last_clip.txt");
+        private static readonly string LastClipStateFile = Path.Combine(CompanionSettings.DataDir, "last_clip.txt");
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -508,7 +508,12 @@ namespace ObsClipsCompanion
         private void SaveLastClip(string path)
         {
             _lastClipPath = path;
-            try { File.WriteAllText(LastClipStateFile, path); } catch { }
+            try
+            {
+                Directory.CreateDirectory(CompanionSettings.DataDir);
+                File.WriteAllText(LastClipStateFile, path);
+            }
+            catch { }
             RunOnUi(() =>
             {
                 _openLastItem.Enabled = true;

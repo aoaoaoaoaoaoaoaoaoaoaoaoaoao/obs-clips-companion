@@ -52,7 +52,22 @@ namespace ObsClipsCompanion
             TrayIconColor = "Green";
         }
 
+        public static string DataDir
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "OBSClipsCompanion");
+            }
+        }
+
         public static string SettingsPath
+        {
+            get { return Path.Combine(DataDir, "companion_settings.json"); }
+        }
+
+        public static string LegacySettingsPath
         {
             get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "companion_settings.json"); }
         }
@@ -65,11 +80,16 @@ namespace ObsClipsCompanion
         public static CompanionSettings Load()
         {
             var js = new JavaScriptSerializer();
+            CompanionSettings result = null;
             try
             {
-                if (File.Exists(SettingsPath))
+                string pathToRead = File.Exists(SettingsPath)
+                    ? SettingsPath
+                    : (File.Exists(LegacySettingsPath) ? LegacySettingsPath : null);
+
+                if (pathToRead != null)
                 {
-                    var s = js.Deserialize<CompanionSettings>(File.ReadAllText(SettingsPath));
+                    var s = js.Deserialize<CompanionSettings>(File.ReadAllText(pathToRead));
                     if (s != null)
                     {
                         if (string.IsNullOrEmpty(s.ClipsFolder)) s.ClipsFolder = GetDefaultClipsFolder();
@@ -79,18 +99,24 @@ namespace ObsClipsCompanion
                         if (s.SelectedMonitorIds == null) s.SelectedMonitorIds = new List<string>();
                         if (s.CanvasMonitors == null) s.CanvasMonitors = new List<CanvasMonitorLayout>();
                         if (s.TrayIconColor != "Red" && s.TrayIconColor != "Green") s.TrayIconColor = "Green";
-                        return s;
+                        result = s;
                     }
                 }
             }
             catch { }
-            return new CompanionSettings();
+
+            if (result == null) result = new CompanionSettings();
+
+            // If OBS Clips profile exists but settings are empty/reset, recover real values from OBS
+            ObsConfigWriter.SyncFromObsIfMissing(result);
+            return result;
         }
 
         public void Save()
         {
             try
             {
+                Directory.CreateDirectory(DataDir);
                 var js = new JavaScriptSerializer();
                 File.WriteAllText(SettingsPath, js.Serialize(this), new UTF8Encoding(false));
             }
@@ -507,6 +533,83 @@ namespace ObsClipsCompanion
         {
             return File.Exists(Path.Combine(ObsAppData, @"basic\profiles\Clips\basic.ini")) &&
                    File.Exists(Path.Combine(ObsAppData, @"basic\scenes\Clips.json"));
+        }
+
+        public static void SyncFromObsIfMissing(CompanionSettings settings)
+        {
+            if (!ClipsProfileExists()) return;
+            if (settings.SelectedMonitorIds != null && settings.SelectedMonitorIds.Count > 0) return;
+
+            try
+            {
+                string basicIni = Path.Combine(ObsAppData, @"basic\profiles\Clips\basic.ini");
+                if (File.Exists(basicIni))
+                {
+                    string section = "";
+                    foreach (var rawLine in File.ReadAllLines(basicIni))
+                    {
+                        string line = rawLine.Trim();
+                        if (line.StartsWith("[") && line.EndsWith("]"))
+                        {
+                            section = line;
+                            continue;
+                        }
+                        if (section == "[Video]")
+                        {
+                            if (line.StartsWith("BaseCX=")) settings.CanvasWidth = int.Parse(line.Substring(7).Trim());
+                            else if (line.StartsWith("BaseCY=")) settings.CanvasHeight = int.Parse(line.Substring(7).Trim());
+                            else if (line.StartsWith("FPSCommon="))
+                            {
+                                int fps = int.Parse(line.Substring(10).Trim());
+                                if (fps == 30 || fps == 60) settings.Fps = fps;
+                            }
+                        }
+                        else if (section == "[AdvOut]")
+                        {
+                            if (line.StartsWith("RecRBTime="))
+                            {
+                                int secs = int.Parse(line.Substring(10).Trim());
+                                if (secs >= 60) settings.BufferMinutes = Math.Max(1, Math.Min(30, (int)Math.Round(secs / 60.0)));
+                            }
+                            else if (line.StartsWith("RecFilePath="))
+                            {
+                                string fp = line.Substring(12).Trim().Replace("\\\\", "\\");
+                                if (!string.IsNullOrEmpty(fp)) settings.ClipsFolder = fp;
+                            }
+                            else if (line.StartsWith("RecEncoder="))
+                            {
+                                string enc = line.Substring(11).Trim();
+                                if (!string.IsNullOrEmpty(enc) && enc != "none") settings.Codec = enc;
+                            }
+                        }
+                    }
+                }
+
+                string recEncFile = Path.Combine(ObsAppData, @"basic\profiles\Clips\recordEncoder.json");
+                if (File.Exists(recEncFile))
+                {
+                    var js = new JavaScriptSerializer();
+                    var enc = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(recEncFile));
+                    if (enc != null)
+                    {
+                        int q = -1;
+                        if (enc.ContainsKey("cqp")) q = Convert.ToInt32(enc["cqp"]);
+                        else if (enc.ContainsKey("crf")) q = Convert.ToInt32(enc["crf"]);
+                        if (q >= 25) settings.QualityPreset = "Light";
+                        else if (q > 0 && q <= 20) settings.QualityPreset = "High";
+                        else if (q > 0) settings.QualityPreset = "Balanced";
+                    }
+                }
+
+                PlayerHelper.EnsureCanvasLayoutLoaded(settings);
+                if (settings.CanvasMonitors != null && settings.CanvasMonitors.Count > 0)
+                {
+                    settings.SelectedMonitorIds = settings.CanvasMonitors.Select(m => m.HardwareId).ToList();
+                }
+
+                settings.Save();
+            }
+            catch { }
         }
 
         public static void CapturePreviousProfileIfNeeded(CompanionSettings settings)
