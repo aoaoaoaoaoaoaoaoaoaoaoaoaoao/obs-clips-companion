@@ -98,7 +98,7 @@ namespace ObsClipsCompanion
         {
             _settings = settings ?? CompanionSettings.Load();
 
-            _iconBuffering = CreateStatusIcon(Color.FromArgb(46, 204, 113));   // Green
+            _iconBuffering = CreateStatusIcon(Color.FromArgb(235, 87, 87));   // Red (matches app icon)
             _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15)); // Amber
             _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));   // Gray
 
