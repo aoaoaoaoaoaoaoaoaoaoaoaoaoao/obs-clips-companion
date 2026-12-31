@@ -152,13 +152,14 @@ namespace ObsClipsInstaller
 
         public InstallerForm()
         {
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Segoe UI", 9.5f);
             Text = Program.AppName + " Setup (v" + Program.AppVersion + ")";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             ClientSize = new Size(470, 316);
-            Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
             var title = new Label

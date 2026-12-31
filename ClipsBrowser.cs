@@ -410,11 +410,12 @@ namespace ObsClipsCompanion
             _mpvPath = PlayerHelper.FindMpvPath();
             _vlcPath = PlayerHelper.FindVlcPath();
 
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Segoe UI", 9.5f);
             Text = "OBS Clips Companion - Recorded Clips";
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(860, 520);
             MinimumSize = new Size(760, 440);
-            Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
             // Right side: Preview + One-click Watch buttons

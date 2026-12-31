@@ -890,13 +890,14 @@ RecRBPrefix=Clip
             _gpu = HardwareDetector.DetectGpu();
             _monitors = HardwareDetector.DetectMonitors();
 
-            Text = isFirstRun ? "OBS Clips Companion — First-Time Setup" : "OBS Clips Companion — Settings";
+            AutoScaleMode = AutoScaleMode.None;
+            Font = new Font("Segoe UI", 9.5f);
+            Text = isFirstRun ? "OBS Clips Companion - First-Time Setup" : "OBS Clips Companion - Settings";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(560, 588);
-            Font = new Font("Segoe UI", 9.5f);
+            ClientSize = new Size(558, 570);
             BackColor = Color.FromArgb(248, 249, 251);
 
             int y = 16;
@@ -1063,7 +1064,7 @@ RecRBPrefix=Clip
             // Summary / Estimate Box
             var infoBox = new GroupBox
             {
-                Text = "Estimated Canvas & Performance Impact",
+                Text = "Estimated Canvas && Performance Impact",
                 Location = new Point(22, y),
                 Size = new Size(513, 102)
             };
