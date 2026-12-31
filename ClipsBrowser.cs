@@ -410,7 +410,7 @@ namespace ObsClipsCompanion
             _mpvPath = PlayerHelper.FindMpvPath();
             _vlcPath = PlayerHelper.FindVlcPath();
 
-            Text = "Multimonitor OBS Clips Companion - Recorded Clips";
+            Text = "OBS Clips Companion - Recorded Clips";
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(860, 520);
             MinimumSize = new Size(760, 440);

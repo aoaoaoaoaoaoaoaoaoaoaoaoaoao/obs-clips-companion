@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $icoPath = Join-Path $dir "app.ico"
 $exe = Join-Path $dir "ClipsCompanion.exe"
-$setupExe = Join-Path $dir "Multimonitor-OBS-Clips-Companion-Setup.exe"
+$setupExe = Join-Path $dir "OBS-Clips-Companion-Setup.exe"
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 if (-not (Test-Path $csc)) {

@@ -12,7 +12,7 @@ namespace ObsClipsInstaller
 {
     static class Program
     {
-        public const string AppName = "Multimonitor OBS Clips Companion";
+        public const string AppName = "OBS Clips Companion";
         public const string AppVersion = "1.2.0";
         public const string ExeName = "ClipsCompanion.exe";
         public const string UninstExeName = "Uninstall.exe";
@@ -24,7 +24,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"Programs\Multimonitor OBS Clips Companion");
+                    @"Programs\OBS Clips Companion");
             }
         }
 
@@ -34,7 +34,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                    "Multimonitor OBS Clips Companion.lnk");
+                    "OBS Clips Companion.lnk");
             }
         }
 
@@ -44,7 +44,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                    "Multimonitor OBS Clips Companion.lnk");
+                    "OBS Clips Companion.lnk");
             }
         }
 
@@ -54,7 +54,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-                    "Multimonitor OBS Clips Companion.lnk");
+                    "OBS Clips Companion.lnk");
             }
         }
 

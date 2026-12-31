@@ -34,6 +34,7 @@ namespace ObsClipsCompanion
         public int CanvasWidth { get; set; }
         public int CanvasHeight { get; set; }
         public List<CanvasMonitorLayout> CanvasMonitors { get; set; }
+        public string TrayIconColor { get; set; } // "Green" or "Red"
 
         public CompanionSettings()
         {
@@ -48,6 +49,7 @@ namespace ObsClipsCompanion
             CanvasWidth = 0;
             CanvasHeight = 0;
             CanvasMonitors = new List<CanvasMonitorLayout>();
+            TrayIconColor = "Green";
         }
 
         public static string SettingsPath
@@ -76,6 +78,7 @@ namespace ObsClipsCompanion
                         if (string.IsNullOrEmpty(s.QualityPreset)) s.QualityPreset = "Balanced";
                         if (s.SelectedMonitorIds == null) s.SelectedMonitorIds = new List<string>();
                         if (s.CanvasMonitors == null) s.CanvasMonitors = new List<CanvasMonitorLayout>();
+                        if (s.TrayIconColor != "Red" && s.TrayIconColor != "Green") s.TrayIconColor = "Green";
                         return s;
                     }
                 }
@@ -865,6 +868,7 @@ RecRBPrefix=Clip
         private readonly CheckedListBox _monitorList;
         private readonly TextBox _folderBox;
         private readonly CheckBox _startupChk;
+        private readonly ComboBox _trayColorBox;
         private readonly Label _canvasInfoLabel;
         private readonly Label _impactLabel;
         private readonly Label _warningLabel;
@@ -876,7 +880,7 @@ RecRBPrefix=Clip
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-                    "Multimonitor OBS Clips Companion.lnk");
+                    "OBS Clips Companion.lnk");
             }
         }
 
@@ -886,7 +890,7 @@ RecRBPrefix=Clip
             _gpu = HardwareDetector.DetectGpu();
             _monitors = HardwareDetector.DetectMonitors();
 
-            Text = isFirstRun ? "Multimonitor OBS Clips Companion — First-Time Setup" : "Multimonitor OBS Clips Companion — Settings";
+            Text = isFirstRun ? "OBS Clips Companion — First-Time Setup" : "OBS Clips Companion — Settings";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -1038,6 +1042,22 @@ RecRBPrefix=Clip
                 AutoSize = true
             };
             Controls.Add(_startupChk);
+
+            Controls.Add(new Label
+            {
+                Text = "Tray icon when recording:",
+                Location = new Point(282, y + 2),
+                AutoSize = true
+            });
+            _trayColorBox = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(442, y - 2),
+                Size = new Size(93, 26)
+            };
+            _trayColorBox.Items.AddRange(new object[] { "Green", "Red" });
+            _trayColorBox.SelectedItem = _settings.TrayIconColor == "Red" ? "Red" : "Green";
+            Controls.Add(_trayColorBox);
             y += 32;
 
             // Summary / Estimate Box
@@ -1214,6 +1234,7 @@ RecRBPrefix=Clip
             _settings.BufferMinutes = (int)_bufferMinutesBox.Value;
             _settings.ClipsFolder = _folderBox.Text.Trim();
             _settings.SelectedMonitorIds = sel.Select(m => m.HardwareId).ToList();
+            _settings.TrayIconColor = _trayColorBox.SelectedItem.ToString();
             _settings.CanvasWidth = canvas.Width;
             _settings.CanvasHeight = canvas.Height;
             _settings.CanvasMonitors = canvas.Items.Select(pm => new CanvasMonitorLayout

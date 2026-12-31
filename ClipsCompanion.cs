@@ -79,7 +79,8 @@ namespace ObsClipsCompanion
         private readonly ToolStripMenuItem _openLastItem;
         private readonly ToolStripMenuItem _switchPrevItem;
 
-        private readonly Icon _iconBuffering;
+        private readonly Icon _iconBufferingGreen;
+        private readonly Icon _iconBufferingRed;
         private readonly Icon _iconConnecting;
         private readonly Icon _iconStopped;
 
@@ -98,9 +99,10 @@ namespace ObsClipsCompanion
         {
             _settings = settings ?? CompanionSettings.Load();
 
-            _iconBuffering = CreateStatusIcon(Color.FromArgb(235, 87, 87));   // Red (matches app icon)
-            _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15)); // Amber
-            _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));   // Gray
+            _iconBufferingGreen = CreateStatusIcon(Color.FromArgb(46, 204, 113)); // Green
+            _iconBufferingRed = CreateStatusIcon(Color.FromArgb(235, 87, 87));    // Red
+            _iconConnecting = CreateStatusIcon(Color.FromArgb(241, 196, 15));     // Amber
+            _iconStopped = CreateStatusIcon(Color.FromArgb(149, 165, 166));       // Gray
 
             _statusItem = new ToolStripMenuItem("Status: Starting...") { Enabled = false };
             _saveItem = new ToolStripMenuItem("Save Replay (Ctrl+Alt+S)", null, (s, e) => SaveReplayAsync());
@@ -584,7 +586,11 @@ namespace ObsClipsCompanion
                 _saveItem.Enabled = connected && buffering;
                 _toggleItem.Enabled = connected;
                 _toggleItem.Text = buffering ? "Stop Replay Buffer" : "Start Replay Buffer";
-                _trayIcon.Icon = !connected ? _iconConnecting : (buffering ? _iconBuffering : _iconStopped);
+                _trayIcon.Icon = !connected
+                    ? _iconConnecting
+                    : (buffering
+                        ? (_settings.TrayIconColor == "Red" ? _iconBufferingRed : _iconBufferingGreen)
+                        : _iconStopped);
 
                 string tip = "OBS Clips: " + status;
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
