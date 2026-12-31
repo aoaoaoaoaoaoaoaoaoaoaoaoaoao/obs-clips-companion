@@ -13,7 +13,7 @@ namespace ObsClipsInstaller
     static class Program
     {
         public const string AppName = "OBS Clips Companion";
-        public const string AppVersion = "1.1.1";
+        public const string AppVersion = "1.1.0";
         public const string ExeName = "ClipsCompanion.exe";
         public const string UninstExeName = "Uninstall.exe";
         public const string UninstallRegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OBSClipsCompanion";
@@ -77,7 +77,7 @@ namespace ObsClipsInstaller
         {
             var res = MessageBox.Show(
                 "Uninstall OBS Clips Companion?\n\nYour saved clips and OBS streaming profiles will NOT be deleted.",
-                AppName + " — Uninstall",
+                AppName + " вЂ” Uninstall",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
@@ -244,7 +244,7 @@ namespace ObsClipsInstaller
         {
             _installBtn.Enabled = false;
             _statusLabel.ForeColor = Color.FromArgb(60, 70, 85);
-            _statusLabel.Text = "Installing…";
+            _statusLabel.Text = "InstallingвЂ¦";
             Application.DoEvents();
 
             try
