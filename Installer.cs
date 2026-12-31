@@ -12,7 +12,7 @@ namespace ObsClipsInstaller
 {
     static class Program
     {
-        public const string AppName = "OBS Clips Companion";
+        public const string AppName = "Multimonitor OBS Clips Companion";
         public const string AppVersion = "1.2.0";
         public const string ExeName = "ClipsCompanion.exe";
         public const string UninstExeName = "Uninstall.exe";
@@ -24,7 +24,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    @"Programs\OBS Clips Companion");
+                    @"Programs\Multimonitor OBS Clips Companion");
             }
         }
 
@@ -34,7 +34,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                    "OBS Clips Companion.lnk");
+                    "Multimonitor OBS Clips Companion.lnk");
             }
         }
 
@@ -44,7 +44,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                    "OBS Clips Companion.lnk");
+                    "Multimonitor OBS Clips Companion.lnk");
             }
         }
 
@@ -54,7 +54,7 @@ namespace ObsClipsInstaller
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-                    "OBS Clips Companion.lnk");
+                    "Multimonitor OBS Clips Companion.lnk");
             }
         }
 
@@ -143,6 +143,7 @@ namespace ObsClipsInstaller
 
     public class InstallerForm : Form
     {
+        private readonly CheckBox _startMenuChk;
         private readonly CheckBox _desktopChk;
         private readonly CheckBox _startupChk;
         private readonly CheckBox _launchChk;
@@ -156,14 +157,14 @@ namespace ObsClipsInstaller
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(460, 290);
+            ClientSize = new Size(470, 316);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(248, 249, 251);
 
             var title = new Label
             {
                 Text = "Install " + Program.AppName,
-                Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
                 Location = new Point(22, 18),
                 AutoSize = true
             };
@@ -171,18 +172,27 @@ namespace ObsClipsInstaller
 
             var sub = new Label
             {
-                Text = "Installs cleanly per-user (no admin required) and creates a Start Menu shortcut.\nLocation: " + Program.InstallDir,
+                Text = "Installs cleanly per-user (no admin required).\nLocation: " + Program.InstallDir,
                 ForeColor = Color.FromArgb(75, 85, 100),
-                Location = new Point(24, 50),
-                Size = new Size(412, 42)
+                Location = new Point(24, 48),
+                Size = new Size(422, 42)
             };
             Controls.Add(sub);
+
+            _startMenuChk = new CheckBox
+            {
+                Text = "Create Start Menu shortcut",
+                Checked = true,
+                Location = new Point(26, 102),
+                AutoSize = true
+            };
+            Controls.Add(_startMenuChk);
 
             _desktopChk = new CheckBox
             {
                 Text = "Create Desktop shortcut",
-                Checked = true,
-                Location = new Point(26, 106),
+                Checked = false,
+                Location = new Point(26, 130),
                 AutoSize = true
             };
             Controls.Add(_desktopChk);
@@ -191,16 +201,16 @@ namespace ObsClipsInstaller
             {
                 Text = "Start automatically with Windows",
                 Checked = false,
-                Location = new Point(26, 134),
+                Location = new Point(26, 158),
                 AutoSize = true
             };
             Controls.Add(_startupChk);
 
             _launchChk = new CheckBox
             {
-                Text = "Launch OBS Clips Companion after installing",
+                Text = "Launch after installing",
                 Checked = true,
-                Location = new Point(26, 162),
+                Location = new Point(26, 186),
                 AutoSize = true
             };
             Controls.Add(_launchChk);
@@ -209,8 +219,8 @@ namespace ObsClipsInstaller
             {
                 Text = "",
                 ForeColor = Color.FromArgb(39, 174, 96),
-                Location = new Point(26, 198),
-                Size = new Size(410, 22)
+                Location = new Point(26, 224),
+                Size = new Size(418, 22)
             };
             Controls.Add(_statusLabel);
 
@@ -218,7 +228,7 @@ namespace ObsClipsInstaller
             {
                 Text = "Cancel",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(236, 234),
+                Location = new Point(246, 260),
                 Size = new Size(92, 34)
             };
             Controls.Add(cancelBtn);
@@ -226,7 +236,7 @@ namespace ObsClipsInstaller
             _installBtn = new Button
             {
                 Text = "Install",
-                Location = new Point(338, 234),
+                Location = new Point(348, 260),
                 Size = new Size(100, 34),
                 BackColor = Color.FromArgb(46, 204, 113),
                 ForeColor = Color.White,
@@ -268,8 +278,9 @@ namespace ObsClipsInstaller
                     File.Copy(selfPath, uninstPath, true);
                 }
 
-                string desc = "Instant replay clipping companion for OBS Studio";
-                Program.CreateShortcut(Program.StartMenuShortcut, exePath, dir, desc);
+                string desc = "Instant replay clipping companion for single or multiple monitors using OBS Studio";
+                if (_startMenuChk.Checked)
+                    Program.CreateShortcut(Program.StartMenuShortcut, exePath, dir, desc);
 
                 if (_desktopChk.Checked)
                     Program.CreateShortcut(Program.DesktopShortcut, exePath, dir, desc);

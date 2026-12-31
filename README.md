@@ -1,13 +1,13 @@
-# OBS Clips Companion
+# Multimonitor OBS Clips Companion
 
-A lightweight Windows system-tray companion for instant replay clipping powered by **OBS Studio**.
+A lightweight Windows system-tray companion for instant replay clipping across one or multiple monitors, powered by **OBS Studio**.
 
 ## Features
 * **First-Time Setup Wizard & Settings** — Detects your GPU (NVIDIA / AMD) and connected monitors (name, resolution, and refresh rate), then creates a dedicated `Clips` profile and scene collection in OBS.
 * **Multi-Monitor Canvas** — Select any combination of monitors; they are packed automatically into a single canvas with codec-limit warnings and estimated GPU/RAM usage.
 * **Quality Presets & Custom Buffer** — Choose `Light`, `Balanced`, or `High` presets, `30` or `60` fps, any buffer length from `1` to `30` minutes, and your clips folder.
 * **Instant Clipping** — Press **`Ctrl + Alt + S`** (or double-click the tray icon) to save a replay and get a notification.
-* **Built-In Clip Browser & Per-Monitor Playback** — Browse all recorded clips from the tray menu and watch either all monitors together or any single monitor in **mpv** (`--video-crop`) or **VLC** (`croppadd`). Also includes a one-click **Copy mpv Hotkeys** button.
+* **Built-In Clip Browser & Per-Monitor Playback** — Browse all recorded clips with preview thumbnails and watch either all monitors together or any single monitor in **mpv** or **VLC**. Includes a one-click **Copy mpv Hotkeys** button.
 * **Profile Switching** — Return to your previous OBS profile anytime from the tray menu when you want to stream.
 
 ## Requirements
@@ -16,9 +16,9 @@ A lightweight Windows system-tray companion for instant replay clipping powered 
 * **GPU:** NVIDIA GTX 10-series+ or AMD Radeon RX 400-series+ recommended *(falls back to software `x264` otherwise)*
 
 ## Download
-Grab **`OBS-Clips-Companion-Setup.exe`** (installer) or **`OBS-Clips-Companion.exe`** (portable) from [Releases](https://github.com/aoaoaoaoaoaoaoaoaoaoaoaoaoao/obs-clips-companion/releases).
+Grab **`Multimonitor-OBS-Clips-Companion-Setup.exe`** (installer) or **`Multimonitor-OBS-Clips-Companion.exe`** (portable) from [Releases](https://github.com/aoaoaoaoaoaoaoaoaoaoaoaoaoao/multimonitor-obs-clips-companion/releases).
 
-The installer places the app in `%LOCALAPPDATA%\Programs\OBS Clips Companion`, adds a Start Menu shortcut (plus optional Desktop and Startup shortcuts), and registers a standard Windows uninstaller.
+The installer places the app in `%LOCALAPPDATA%\Programs\Multimonitor OBS Clips Companion`, lets you choose Start Menu, Desktop, and Startup shortcuts, and registers a standard Windows uninstaller.
 
 To update, just run the latest installer again — your settings and clips are preserved.
 
@@ -26,7 +26,7 @@ To update, just run the latest installer again — your settings and clips are p
 ```powershell
 .\build.ps1
 ```
-Outputs `ClipsCompanion.exe` and `OBS-Clips-Companion-Setup.exe`.
+Outputs `ClipsCompanion.exe` and `Multimonitor-OBS-Clips-Companion-Setup.exe`.
 
 ---
 *Built with AI assistance (Antigravity / Gemini).*

@@ -876,7 +876,7 @@ RecRBPrefix=Clip
             {
                 return Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-                    "OBS Clips Companion.lnk");
+                    "Multimonitor OBS Clips Companion.lnk");
             }
         }
 
@@ -886,7 +886,7 @@ RecRBPrefix=Clip
             _gpu = HardwareDetector.DetectGpu();
             _monitors = HardwareDetector.DetectMonitors();
 
-            Text = isFirstRun ? "OBS Clips Companion — First-Time Setup" : "OBS Clips Companion — Settings";
+            Text = isFirstRun ? "Multimonitor OBS Clips Companion — First-Time Setup" : "Multimonitor OBS Clips Companion — Settings";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
