@@ -367,6 +367,7 @@ namespace ObsClipsCompanion
             GpuInfo detectedGpu = null;
             bool wantStartup = false;
             bool wantSleep = false;
+            bool restartObs = true;
             try
             {
                 // deferWrite=true so we stop OBS FIRST before writing basic.ini / Clips.json
@@ -378,6 +379,7 @@ namespace ObsClipsCompanion
                     detectedGpu = dlg.DetectedGpu;
                     wantStartup = dlg.WantsStartup;
                     wantSleep = dlg.WantsSleepOverride;
+                    restartObs = dlg.ObsRestartRequired;
                 }
             }
             finally
@@ -388,6 +390,14 @@ namespace ObsClipsCompanion
             // Run shortcut/COM/UAC extras on the UI (STA) thread so WScript.Shell never fails on a background thread
             SetupWizardForm.ApplyDeferredExtras(_settings, wantStartup, wantSleep);
             RegisterConfiguredHotkey();
+
+            if (!restartObs)
+            {
+                // Companion-only setting changed (e.g. icon color, hotkey, startup, sleep override) — keep OBS buffering!
+                UpdateUi(_buffering ? FormatBufferingStatus() : (_connected ? "Buffer Stopped" : "Waiting for OBS..."), _connected, _buffering);
+                AppLog.Info("Applied companion-only settings without restarting OBS.");
+                return;
+            }
 
             UpdateUi("Applying new settings...", false, false);
             Task.Run(async () =>

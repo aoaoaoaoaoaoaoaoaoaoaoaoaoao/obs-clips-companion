@@ -49,6 +49,7 @@ namespace ObsClipsCompanion
         public GpuInfo DetectedGpu { get { return _gpu; } }
         public bool WantsSleepOverride { get { return _allowSleepChk.Checked; } }
         public bool WantsStartup { get { return _startupChk.Checked; } }
+        public bool ObsRestartRequired { get; private set; }
         private readonly bool _deferWrite;
 
         public SetupWizardForm(CompanionSettings currentSettings, bool isFirstRun, bool deferWrite = false)
@@ -522,26 +523,55 @@ namespace ObsClipsCompanion
             if (codec == null || sel.Count == 0) return;
 
             var canvas = HardwareDetector.PackMonitors(sel, codec.MaxWidth);
-            _settings.Codec = codec.Id;
-            _settings.QualityPreset = _presetBox.SelectedItem.ToString();
-            _settings.Fps = _fpsBox.SelectedItem.ToString() == "30" ? 30 : 60;
-            _settings.BufferMinutes = (int)_bufferMinutesBox.Value;
-            _settings.ClipsFolder = _folderBox.Text.Trim();
-            _settings.SelectedMonitorIds = sel.Select(m => m.HardwareId).ToList();
-            _settings.SaveHotkey = string.IsNullOrEmpty(_hotkeyBox.Text) ? "Ctrl+Alt+S" : _hotkeyBox.Text;
-            _settings.SeparateAudioTracks = _separateTracksChk.Checked;
-            _settings.TrayIconColor = _trayColorBox.SelectedItem.ToString();
+            string newCodec = codec.Id;
+            string newPreset = _presetBox.SelectedItem.ToString();
+            int newFps = _fpsBox.SelectedItem.ToString() == "30" ? 30 : 60;
+            int newBufMin = (int)_bufferMinutesBox.Value;
+            string newFolder = _folderBox.Text.Trim();
+            var newMonIds = sel.Select(m => m.HardwareId).ToList();
+            bool newSepTracks = _separateTracksChk.Checked;
             var selectedMic = _micBox.SelectedItem as AudioDeviceInfo;
-            _settings.MicDeviceId = selectedMic != null ? selectedMic.Id : "default";
+            string newMicId = selectedMic != null ? selectedMic.Id : "default";
             var selectedSpk = _speakerBox.SelectedItem as AudioDeviceInfo;
-            _settings.DesktopAudioDeviceId = selectedSpk != null ? selectedSpk.Id : "default";
+            string newSpkId = selectedSpk != null ? selectedSpk.Id : "default";
+            string newFormat;
             switch (_formatBox.SelectedIndex)
             {
-                case 1: _settings.RecordingFormat = "mkv"; break;
-                case 2: _settings.RecordingFormat = "mp4"; break;
-                case 3: _settings.RecordingFormat = "mov"; break;
-                default: _settings.RecordingFormat = "hybrid_mp4"; break;
+                case 1: newFormat = "mkv"; break;
+                case 2: newFormat = "mp4"; break;
+                case 3: newFormat = "mov"; break;
+                default: newFormat = "hybrid_mp4"; break;
             }
+
+            // Only restart OBS if a setting that touches OBS config/scene/encoder actually changed
+            var oldMonSet = new HashSet<string>(_settings.SelectedMonitorIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            var newMonSet = new HashSet<string>(newMonIds, StringComparer.OrdinalIgnoreCase);
+            bool monitorsChanged = !oldMonSet.SetEquals(newMonSet);
+
+            ObsRestartRequired =
+                !string.Equals(_settings.Codec, newCodec, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(_settings.QualityPreset, newPreset, StringComparison.OrdinalIgnoreCase) ||
+                _settings.Fps != newFps ||
+                _settings.BufferMinutes != newBufMin ||
+                !string.Equals(_settings.ClipsFolder, newFolder, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(_settings.RecordingFormat, newFormat, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(_settings.MicDeviceId, newMicId, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(_settings.DesktopAudioDeviceId, newSpkId, StringComparison.OrdinalIgnoreCase) ||
+                _settings.SeparateAudioTracks != newSepTracks ||
+                monitorsChanged;
+
+            _settings.Codec = newCodec;
+            _settings.QualityPreset = newPreset;
+            _settings.Fps = newFps;
+            _settings.BufferMinutes = newBufMin;
+            _settings.ClipsFolder = newFolder;
+            _settings.SelectedMonitorIds = newMonIds;
+            _settings.SaveHotkey = string.IsNullOrEmpty(_hotkeyBox.Text) ? "Ctrl+Alt+S" : _hotkeyBox.Text;
+            _settings.SeparateAudioTracks = newSepTracks;
+            _settings.TrayIconColor = _trayColorBox.SelectedItem.ToString();
+            _settings.MicDeviceId = newMicId;
+            _settings.DesktopAudioDeviceId = newSpkId;
+            _settings.RecordingFormat = newFormat;
             _settings.CanvasWidth = canvas.Width;
             _settings.CanvasHeight = canvas.Height;
             _settings.CanvasMonitors = canvas.Items.Select(pm => new CanvasMonitorLayout
@@ -570,6 +600,11 @@ namespace ObsClipsCompanion
                         _settings.Save();
                     }
                 }
+            }
+            else if (!ObsRestartRequired)
+            {
+                // Companion-only change (tray color, hotkey, startup, sleep override) — save without touching OBS!
+                _settings.Save();
             }
 
             DialogResult = DialogResult.OK;
